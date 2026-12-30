@@ -42,12 +42,15 @@ import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -107,6 +110,8 @@ import com.example.ui.theme.UbuntuAmber
 @Composable
 fun DesktopBrowserView(
     browserState: BrowserStateHolder,
+    isFullscreenBarsHidden: Boolean = false,
+    onToggleZenFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val activeTab = browserState.activeTab
@@ -116,6 +121,7 @@ fun DesktopBrowserView(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalFloatingKeyboard.current
     val softKeyboard = LocalSoftwareKeyboardController.current
+    var showBookmarksBar by remember { mutableStateOf(false) }
     var addressValue by remember(activeTab?.id, activeTab?.url) {
         val initial = activeTab?.url.orEmpty()
         mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
@@ -171,248 +177,274 @@ fun DesktopBrowserView(
             .fillMaxSize()
             .background(SlateCanvas),
     ) {
-        // 1. Horizontal Scrollable Tab Strip (+ New Tab, Title, Freeze/Unfreeze RAM, Close x)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .background(SlateObsidian)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // 1. Ultra-Slim Tab Strip (26dp) — hidden when Zen Fullscreen is active
+        if (!isFullscreenBarsHidden) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                browserState.tabs.forEach { tab ->
-                    BrowserTabPill(
-                        tab = tab,
-                        isActive = tab.id == activeTab?.id,
-                        onSelect = { browserState.selectTab(tab.id) },
-                        onToggleFreeze = { browserState.toggleFreezeTab(tab.id) },
-                        onClose = { browserState.closeTab(tab.id) },
-                    )
-                }
-            }
-            IconButton(
-                onClick = { browserState.createTab() },
-                modifier = Modifier.testTag("browser_new_tab_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "New browser tab",
-                    tint = ElectricSky,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        // 2. Navigation & Smart URL/Search Bar (min 42dp address bar height)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SlatePanel)
-                .padding(horizontal = 2.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = { browserState.goBack() },
-                enabled = activeTab?.canGoBack == true,
-                modifier = Modifier.testTag("browser_back_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = if (activeTab?.canGoBack == true) TextPrimary else TextMuted,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            IconButton(
-                onClick = { browserState.goForward() },
-                enabled = activeTab?.canGoForward == true,
-                modifier = Modifier.testTag("browser_forward_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = "Forward",
-                    tint = if (activeTab?.canGoForward == true) TextPrimary else TextMuted,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            IconButton(
-                onClick = { browserState.reloadOrStop() },
-                modifier = Modifier.testTag("browser_reload_button"),
-            ) {
-                Icon(
-                    imageVector = if (activeTab?.isLoading == true) Icons.Rounded.Close else Icons.Rounded.Refresh,
-                    contentDescription = if (activeTab?.isLoading == true) "Stop loading" else "Reload page",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            IconButton(
-                onClick = { browserState.goHome() },
-                modifier = Modifier.testTag("browser_home_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Home,
-                    contentDescription = "Home",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            // Smart URL / Google Search Address Bar (44dp height, >= 42dp requirement)
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SlateCanvas)
-                    .border(
-                        width = 1.dp,
-                        color = if (activeTab?.isFrozen == true) UbuntuAmber.copy(alpha = 0.65f) else SlateBorder,
-                        shape = RoundedCornerShape(10.dp),
-                    )
-                    .padding(horizontal = 10.dp),
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .background(SlateObsidian)
+                    .padding(horizontal = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = if (activeTab?.isFrozen == true) {
-                        Icons.Rounded.AcUnit
-                    } else if (activeTab?.url?.startsWith("https://") == true) {
-                        Icons.Rounded.Lock
-                    } else {
-                        Icons.Rounded.Public
-                    },
-                    contentDescription = null,
-                    tint = when {
-                        activeTab?.isFrozen == true -> UbuntuAmber
-                        activeTab?.url?.startsWith("https://") == true -> TerminalEmerald
-                        else -> TextMuted
-                    },
-                    modifier = Modifier.size(15.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                BasicTextField(
-                    value = addressValue,
-                    onValueChange = { addressValue = it },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        color = TextPrimary,
-                    ),
-                    cursorBrush = SolidColor(ElectricSky),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(
-                        onGo = {
-                            browserState.navigate(addressValue.text)
-                            focusManager.clearFocus()
-                        },
-                    ),
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .onFocusChanged { focusState ->
-                            if (focusState.isFocused && urlTarget != null) {
-                                keyboard?.onTextFieldFocusGained(urlTarget)
-                                if (keyboard?.config?.isVisible == true && keyboard.config.suppressSystemIme) {
-                                    softKeyboard?.hide()
-                                }
-                            }
-                        }
-                        .testTag("browser_url_input"),
-                )
-                if (addressValue.text.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .clickable { addressValue = TextFieldValue("") },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear URL",
-                            tint = TextMuted,
-                            modifier = Modifier.size(14.dp),
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    browserState.tabs.forEach { tab ->
+                        BrowserTabPill(
+                            tab = tab,
+                            isActive = tab.id == activeTab?.id,
+                            onSelect = { browserState.selectTab(tab.id) },
+                            onToggleFreeze = { browserState.toggleFreezeTab(tab.id) },
+                            onClose = { browserState.closeTab(tab.id) },
                         )
                     }
                 }
-            }
-
-            // Desktop Mode Toggle (ON by default)
-            val isDesktop = activeTab?.isDesktopMode != false
-            IconButton(
-                onClick = { browserState.toggleDesktopMode() },
-                modifier = Modifier.testTag("browser_desktop_mode_toggle"),
-            ) {
-                Icon(
-                    imageVector = if (isDesktop) Icons.Rounded.Computer else Icons.Rounded.Smartphone,
-                    contentDescription = if (isDesktop) "Desktop mode enabled" else "Mobile mode enabled",
-                    tint = if (isDesktop) ElectricSky else TextMuted,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-
-            // Mini JS Console Toggle with error dot badge
-            IconButton(
-                onClick = { browserState.isConsoleExpanded = !browserState.isConsoleExpanded },
-                modifier = Modifier.testTag("browser_console_toggle"),
-            ) {
-                Box(contentAlignment = Alignment.TopEnd) {
-                    Icon(
-                        imageVector = Icons.Rounded.Terminal,
-                        contentDescription = "Toggle JavaScript console",
-                        tint = if (browserState.isConsoleExpanded) TerminalEmerald else TextSecondary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    if (errorCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(DangerRose),
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. Quick Developer Bookmarks Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SlatePanel.copy(alpha = 0.85f))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DeveloperBookmarks.forEach { bm ->
                 Box(
                     modifier = Modifier
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(SlateSurface.copy(alpha = 0.8f))
-                        .border(1.dp, SlateBorder.copy(alpha = 0.6f), RoundedCornerShape(7.dp))
-                        .clickable {
-                            addressValue = TextFieldValue(bm.url, TextRange(bm.url.length))
-                            browserState.navigate(bm.url)
-                        }
-                        .padding(horizontal = 10.dp),
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { browserState.createTab() }
+                        .testTag("browser_new_tab_button"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = bm.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ElectricSky,
-                        maxLines = 1,
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "New browser tab",
+                        tint = ElectricSky,
+                        modifier = Modifier.size(16.dp),
                     )
+                }
+            }
+
+            // 2. Ultra-Slim URL Bar (30dp): Back, Reload, URL Input, Star (Bookmarks), Desktop Mode, Hide Bars
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .background(SlatePanel)
+                    .padding(horizontal = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable(enabled = activeTab?.canGoBack == true) { browserState.goBack() }
+                        .testTag("browser_back_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = if (activeTab?.canGoBack == true) TextPrimary else TextMuted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { browserState.reloadOrStop() }
+                        .testTag("browser_reload_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (activeTab?.isLoading == true) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                        contentDescription = if (activeTab?.isLoading == true) "Stop" else "Reload",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+
+                // Slim URL Input (24dp inner inside 30dp bar)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(SlateCanvas)
+                        .border(
+                            width = 0.75.dp,
+                            color = if (activeTab?.isFrozen == true) UbuntuAmber.copy(alpha = 0.65f) else SlateBorder.copy(alpha = 0.8f),
+                            shape = RoundedCornerShape(6.dp),
+                        )
+                        .padding(horizontal = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = if (activeTab?.isFrozen == true) {
+                            Icons.Rounded.AcUnit
+                        } else if (activeTab?.url?.startsWith("https://") == true) {
+                            Icons.Rounded.Lock
+                        } else {
+                            Icons.Rounded.Public
+                        },
+                        contentDescription = null,
+                        tint = when {
+                            activeTab?.isFrozen == true -> UbuntuAmber
+                            activeTab?.url?.startsWith("https://") == true -> TerminalEmerald
+                            else -> TextMuted
+                        },
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    BasicTextField(
+                        value = addressValue,
+                        onValueChange = { addressValue = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = TextPrimary,
+                        ),
+                        cursorBrush = SolidColor(ElectricSky),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(
+                            onGo = {
+                                browserState.navigate(addressValue.text)
+                                focusManager.clearFocus()
+                            },
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused && urlTarget != null) {
+                                    keyboard?.onTextFieldFocusGained(urlTarget)
+                                    if (keyboard?.config?.suppressSystemIme == true) {
+                                        softKeyboard?.hide()
+                                    }
+                                }
+                            }
+                            .testTag("browser_url_input"),
+                    )
+                    if (addressValue.text.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .clickable { addressValue = TextFieldValue("") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear URL",
+                                tint = TextMuted,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Star: Toggle Bookmarks Bar (hidden by default for maximum webpage space)
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { showBookmarksBar = !showBookmarksBar }
+                        .testTag("browser_bookmarks_toggle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (showBookmarksBar) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = "Toggle bookmarks bar",
+                        tint = if (showBookmarksBar) UbuntuAmber else TextSecondary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+
+                // Desktop Mode Toggle
+                val isDesktop = activeTab?.isDesktopMode != false
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { browserState.toggleDesktopMode() }
+                        .testTag("browser_desktop_mode_toggle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isDesktop) Icons.Rounded.Computer else Icons.Rounded.Smartphone,
+                        contentDescription = if (isDesktop) "Desktop mode enabled" else "Mobile mode enabled",
+                        tint = if (isDesktop) ElectricSky else TextMuted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+
+                // Hide Bars / Fullscreen Zen Toggle
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable(onClick = onToggleZenFullscreen)
+                        .testTag("browser_hide_bars_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Fullscreen,
+                        contentDescription = "Hide bars for fullscreen browsing",
+                        tint = ElectricSky,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            // 3. Bookmarks Bar (hidden by default; shown only via Star icon or blank New Tab page)
+            val isNewTabPage = activeTab?.url.isNullOrBlank() || activeTab?.url == "about:blank"
+            if (showBookmarksBar || isNewTabPage) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .background(SlatePanel.copy(alpha = 0.9f))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DeveloperBookmarks.forEach { bm ->
+                        Box(
+                            modifier = Modifier
+                                .height(20.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(SlateSurface.copy(alpha = 0.85f))
+                                .clickable {
+                                    addressValue = TextFieldValue(bm.url, TextRange(bm.url.length))
+                                    browserState.navigate(bm.url)
+                                    showBookmarksBar = false
+                                }
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = bm.label,
+                                fontSize = 10.sp,
+                                color = ElectricSky,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .height(20.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (browserState.isConsoleExpanded) TerminalEmerald.copy(alpha = 0.2f) else SlateSurface.copy(alpha = 0.6f))
+                            .clickable { browserState.isConsoleExpanded = !browserState.isConsoleExpanded }
+                            .padding(horizontal = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (errorCount > 0) "JS ($errorCount)" else "JS Console",
+                            fontSize = 10.sp,
+                            color = if (errorCount > 0) DangerRose else TerminalEmerald,
+                        )
+                    }
                 }
             }
         }
@@ -567,22 +599,22 @@ private fun BrowserTabPill(
 ) {
     Row(
         modifier = Modifier
-            .height(40.dp)
-            .widthIn(min = 128.dp, max = 216.dp)
-            .clip(RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp))
+            .height(22.dp)
+            .widthIn(min = 96.dp, max = 180.dp)
+            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
             .background(if (isActive) SlatePanel else SlateSurface.copy(alpha = 0.45f))
             .border(
-                width = 1.dp,
+                width = 0.75.dp,
                 color = when {
                     isActive && tab.isFrozen -> UbuntuAmber.copy(alpha = 0.7f)
                     isActive -> ElectricSky.copy(alpha = 0.65f)
-                    else -> SlateBorder.copy(alpha = 0.4f)
+                    else -> SlateBorder.copy(alpha = 0.35f)
                 },
-                shape = RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp),
+                shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp),
             )
             .clickable(onClick = onSelect)
             .testTag("browser_tab_${tab.id}")
-            .padding(start = 8.dp, end = 2.dp),
+            .padding(start = 6.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {

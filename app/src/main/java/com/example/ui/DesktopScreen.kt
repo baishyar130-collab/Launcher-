@@ -9,16 +9,25 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,8 +35,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -37,9 +49,13 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -50,7 +66,6 @@ import com.example.editor.rememberEditorStateHolder
 import com.example.files.NativeFileManagerView
 import com.example.files.rememberFileManagerStateHolder
 import com.example.keyboard.FloatingDeveloperKeyboard
-import com.example.keyboard.KeyboardCustomizerDialog
 import com.example.keyboard.KeyboardInputEvent
 import com.example.keyboard.LocalFloatingKeyboard
 import com.example.keyboard.applyKeyboardEventToTextField
@@ -74,11 +89,14 @@ import com.example.ui.components.SystemTrayPopover
 import com.example.ui.components.TaskbarPanel
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.SlatePanel
+import com.example.ui.theme.TerminalEmerald
 import com.example.ui.theme.TextPrimary
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun DesktopScreen(
     isPortraitMode: Boolean = false,
@@ -104,20 +122,22 @@ fun DesktopScreen(
         },
     )
     val keyboardState = rememberKeyboardStateHolder()
+    var isZenMode by remember { mutableStateOf(false) }
 
-    // Keep system soft keyboard suppressed when floating developer keyboard requests it
-    val shouldSuppressIme = keyboardState.config.isVisible && keyboardState.config.suppressSystemIme
-    LaunchedEffect(shouldSuppressIme) {
+    // Keep system soft keyboard suppressed when floating developer keyboard suppression is enabled
+    val shouldSuppressIme = keyboardState.config.suppressSystemIme
+    val blockComposeImeSession = keyboardState.config.isVisible && keyboardState.config.suppressSystemIme
+    LaunchedEffect(shouldSuppressIme, keyboardState.config.isVisible) {
         onSuppressSystemIme(shouldSuppressIme)
         if (shouldSuppressIme) {
             softKeyboard?.hide()
         }
     }
 
-    // Back button closes active dialog/customizer/overlay/keyboard first, then minimizes focused window
+    // Back button closes Zen mode, dialogs, overlays, or floating keyboard first, then minimizes focused window
     BackHandler(enabled = true) {
         when {
-            keyboardState.isCustomizerOpen -> keyboardState.isCustomizerOpen = false
+            isZenMode -> isZenMode = false
             state.createItemKind != null -> viewModel.dismissCreateItemDialog()
             state.isStartMenuOpen || state.isSystemTrayOpen || state.contextMenu.isVisible -> viewModel.closeOverlays()
             keyboardState.config.isVisible -> keyboardState.setVisible(false)
@@ -153,6 +173,13 @@ fun DesktopScreen(
     }
     val activeWindow = visibleWindows.maxByOrNull { it.zIndex }
     val activeWindowId = activeWindow?.id
+
+    // Automatically leave Zen Mode if no active window remains on screen
+    LaunchedEffect(activeWindowId) {
+        if (activeWindowId == null && isZenMode) {
+            isZenMode = false
+        }
+    }
 
     // Fallback dispatch so tapping floating keyboard works even before clicking inside a text box
     LaunchedEffect(activeWindow?.appId) {
@@ -193,6 +220,15 @@ fun DesktopScreen(
     }
 
     CompositionLocalProvider(LocalFloatingKeyboard provides keyboardState) {
+    InterceptPlatformTextInput(
+        interceptor = { request, nextHandler ->
+            if (blockComposeImeSession) {
+                awaitCancellation()
+            } else {
+                nextHandler.startInputMethod(request)
+            }
+        },
+    ) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -278,28 +314,41 @@ fun DesktopScreen(
                     viewModel.updateDesktopBounds(desktopW, desktopH)
                 }
 
-                // Desktop shortcut grid + long-press / right-click canvas
-                DesktopShortcutCanvas(
-                    shortcuts = state.shortcuts,
-                    installedAppsByPackage = installedByPkg,
-                    onDesktopTap = { viewModel.closeOverlays() },
-                    onDesktopContextMenu = { x, y -> viewModel.showContextMenu(x, y, null) },
-                    onShortcutTap = { viewModel.openShortcut(it) },
-                    onShortcutContextMenu = { sc, x, y -> viewModel.showContextMenu(x, y, sc.id) },
-                    onShortcutMove = { id, dx, dy -> viewModel.moveShortcutBy(id, dx, dy) },
-                )
+                // Desktop shortcut grid + long-press / right-click canvas (hidden in Zen Mode)
+                if (!isZenMode) {
+                    DesktopShortcutCanvas(
+                        shortcuts = state.shortcuts,
+                        installedAppsByPackage = installedByPkg,
+                        onDesktopTap = { viewModel.closeOverlays() },
+                        onDesktopContextMenu = { x, y -> viewModel.showContextMenu(x, y, null) },
+                        onShortcutTap = { viewModel.openShortcut(it) },
+                        onShortcutContextMenu = { sc, x, y -> viewModel.showContextMenu(x, y, sc.id) },
+                        onShortcutMove = { id, dx, dy -> viewModel.moveShortcutBy(id, dx, dy) },
+                    )
+                }
 
                 // Floating & Split-Screen Window Manager stack
-                visibleWindows.forEach { window ->
+                val windowsToRender = if (isZenMode && activeWindow != null) {
+                    listOf(activeWindow)
+                } else {
+                    visibleWindows
+                }
+                windowsToRender.forEach { window ->
+                    val isWindowZen = isZenMode && window.id == activeWindowId
                     DesktopWindowFrame(
                         window = window,
                         isFocused = window.id == activeWindowId,
+                        isZenMode = isWindowZen,
                         onFocus = { viewModel.focusWindow(window.id) },
                         onMinimize = { viewModel.minimizeWindow(window.id) },
                         onSnapLeft = { viewModel.snapWindow(window.id, WindowSnapMode.SPLIT_LEFT) },
                         onSnapRight = { viewModel.snapWindow(window.id, WindowSnapMode.SPLIT_RIGHT) },
                         onToggleMaximize = { viewModel.toggleMaximizeWindow(window.id) },
-                        onClose = { viewModel.closeWindow(window.id) },
+                        onToggleZen = { isZenMode = !isZenMode },
+                        onClose = {
+                            if (isWindowZen) isZenMode = false
+                            viewModel.closeWindow(window.id)
+                        },
                         onMoveBy = { dx, dy -> viewModel.moveWindowBy(window.id, dx, dy) },
                         onResizeBy = { dw, dh -> viewModel.resizeWindowBy(window.id, dw, dh) },
                     ) {
@@ -328,6 +377,8 @@ fun DesktopScreen(
                             )
                             AppId.BROWSER -> DesktopBrowserView(
                                 browserState = browserState,
+                                isFullscreenBarsHidden = isWindowZen,
+                                onToggleZenFullscreen = { isZenMode = !isZenMode },
                             )
                             AppId.FILE_MANAGER -> NativeFileManagerView(
                                 state = fileManagerState,
@@ -512,6 +563,93 @@ fun DesktopScreen(
                     }
                 }
 
+                // Small Floating Exit-Zen Pill (top-right) when in Zen / Fullscreen Mode
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isZenMode,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .zIndex(995f)
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SlatePanel.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.5f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .clickable { isZenMode = false }
+                            .testTag("zen_exit_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FullscreenExit,
+                                contentDescription = "Exit fullscreen",
+                                tint = ElectricSky,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Exit",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = TextPrimary,
+                            )
+                        }
+                    }
+                }
+
+                // Floating Keyboard Trigger Pill when a text field is focused and custom keyboard is closed
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !keyboardState.config.isVisible && keyboardState.activeTarget != null,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .zIndex(965f)
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SlatePanel.copy(alpha = 0.90f),
+                        border = BorderStroke(1.dp, TerminalEmerald.copy(alpha = 0.65f)),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .clickable {
+                                softKeyboard?.hide()
+                                keyboardState.setVisible(true)
+                            }
+                            .testTag("floating_keyboard_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Keyboard,
+                                contentDescription = "Open floating developer keyboard",
+                                tint = TerminalEmerald,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Keyboard",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = TextPrimary,
+                            )
+                        }
+                    }
+                }
+
                 // Floating Draggable & Resizable Developer Keyboard Overlay
                 androidx.compose.animation.AnimatedVisibility(
                     visible = keyboardState.config.isVisible,
@@ -525,37 +663,36 @@ fun DesktopScreen(
                 }
             }
 
-            // Bottom Linux Taskbar Panel (48dp persistent bar with Keyboard & Orientation Toggles)
-            TaskbarPanel(
-                workspaces = state.workspaces,
-                activeWorkspaceId = state.activeWorkspaceId,
-                windows = state.windows,
-                activeWindowId = activeWindowId,
-                pinnedTaskbarApps = pinnedTaskbarApps,
-                systemStatus = state.systemStatus,
-                isStartMenuOpen = state.isStartMenuOpen,
-                isSystemTrayOpen = state.isSystemTrayOpen,
-                isPortraitMode = isPortraitMode,
-                isKeyboardOpen = keyboardState.config.isVisible,
-                isCompactWidth = isCompactWidth,
-                onToggleStartMenu = { viewModel.toggleStartMenu() },
-                onSelectWorkspace = { viewModel.selectWorkspace(it) },
-                onWindowTabClick = { viewModel.toggleTaskbarWindow(it) },
-                onLaunchPinnedApp = { viewModel.launchAndroidApp(it) },
-                onUnpinTaskbarApp = { viewModel.togglePinTaskbarApp(it) },
-                onToggleSystemTray = { viewModel.toggleSystemTray() },
-                onToggleOrientation = onToggleOrientation,
-                onToggleKeyboard = { keyboardState.toggleVisible() },
-                modifier = Modifier.zIndex(1000f),
-            )
+            // Ultra-Slim Bottom Linux Taskbar Panel (32dp) — hidden in Zen Mode
+            if (!isZenMode) {
+                TaskbarPanel(
+                    workspaces = state.workspaces,
+                    activeWorkspaceId = state.activeWorkspaceId,
+                    windows = state.windows,
+                    activeWindowId = activeWindowId,
+                    pinnedTaskbarApps = pinnedTaskbarApps,
+                    systemStatus = state.systemStatus,
+                    isStartMenuOpen = state.isStartMenuOpen,
+                    isSystemTrayOpen = state.isSystemTrayOpen,
+                    isPortraitMode = isPortraitMode,
+                    isKeyboardOpen = keyboardState.config.isVisible,
+                    isCompactWidth = isCompactWidth,
+                    onToggleStartMenu = { viewModel.toggleStartMenu() },
+                    onSelectWorkspace = { viewModel.selectWorkspace(it) },
+                    onWindowTabClick = { viewModel.toggleTaskbarWindow(it) },
+                    onLaunchPinnedApp = { viewModel.launchAndroidApp(it) },
+                    onUnpinTaskbarApp = { viewModel.togglePinTaskbarApp(it) },
+                    onToggleSystemTray = { viewModel.toggleSystemTray() },
+                    onToggleOrientation = onToggleOrientation,
+                    onToggleKeyboard = {
+                        softKeyboard?.hide()
+                        keyboardState.toggleVisible()
+                    },
+                    modifier = Modifier.zIndex(1000f),
+                )
+            }
         }
     }
-
-    if (keyboardState.isCustomizerOpen) {
-        KeyboardCustomizerDialog(
-            keyboardState = keyboardState,
-            onDismiss = { keyboardState.isCustomizerOpen = false },
-        )
     }
 
     CreateDesktopItemDialog(

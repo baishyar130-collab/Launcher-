@@ -111,6 +111,19 @@ class KeyboardStateHolder(context: Context) {
         }
     }
 
+    fun setSizeDp(widthDp: Float, heightDp: Float) {
+        updateConfig {
+            it.copy(
+                widthDp = widthDp.coerceIn(220f, 520f),
+                heightDp = heightDp.coerceIn(130f, 300f),
+            )
+        }
+    }
+
+    fun adjustSizeBy(deltaWidthDp: Float, deltaHeightDp: Float) {
+        setSizeDp(config.widthDp + deltaWidthDp, config.heightDp + deltaHeightDp)
+    }
+
     fun setSize(widthFraction: Float, heightFraction: Float, anchorRight: Boolean = false) {
         val w = widthFraction.coerceIn(0.26f, 0.96f)
         val h = heightFraction.coerceIn(0.26f, 0.78f)
@@ -305,13 +318,15 @@ class KeyboardStateHolder(context: Context) {
             autoShowOnFocus = prefs.getBoolean("auto_show_on_focus", false),
             layoutMode = KeyboardLayoutMode.entries.firstOrNull { it.name == layoutRaw }
                 ?: KeyboardLayoutMode.COMPACT_QWERTY,
-            widthFraction = prefs.getFloat("width_fraction", 0.44f).coerceIn(0.26f, 0.96f),
-            heightFraction = prefs.getFloat("height_fraction", 0.44f).coerceIn(0.26f, 0.78f),
-            xFraction = prefs.getFloat("x_fraction", 0.54f).coerceIn(0f, 0.9f),
-            yFraction = prefs.getFloat("y_fraction", 0.54f).coerceIn(0f, 0.9f),
+            widthDp = prefs.getFloat("width_dp", 280f).coerceIn(220f, 520f),
+            heightDp = prefs.getFloat("height_dp", 160f).coerceIn(130f, 300f),
+            widthFraction = prefs.getFloat("width_fraction", 0.36f).coerceIn(0.26f, 0.96f),
+            heightFraction = prefs.getFloat("height_fraction", 0.40f).coerceIn(0.26f, 0.78f),
+            xFraction = prefs.getFloat("x_fraction", 0.62f).coerceIn(0f, 0.9f),
+            yFraction = prefs.getFloat("y_fraction", 0.56f).coerceIn(0f, 0.9f),
             snapCorner = KeyboardSnapCorner.entries.firstOrNull { it.name == snapRaw }
                 ?: KeyboardSnapCorner.BOTTOM_RIGHT,
-            opacity = prefs.getFloat("opacity", 0.90f).coerceIn(0.40f, 1.0f),
+            opacity = prefs.getFloat("opacity", 0.92f).coerceIn(0.40f, 1.0f),
             keySpacingDp = prefs.getFloat("key_spacing_dp", 3f).coerceIn(1f, 8f),
             keyFontScale = prefs.getFloat("key_font_scale", 1.0f).coerceIn(0.80f, 1.35f),
             customSymbolRow = symbols,
@@ -339,6 +354,8 @@ class KeyboardStateHolder(context: Context) {
             .putBoolean("suppress_system_ime", cfg.suppressSystemIme)
             .putBoolean("auto_show_on_focus", cfg.autoShowOnFocus)
             .putString("layout_mode", cfg.layoutMode.name)
+            .putFloat("width_dp", cfg.widthDp)
+            .putFloat("height_dp", cfg.heightDp)
             .putFloat("width_fraction", cfg.widthFraction)
             .putFloat("height_fraction", cfg.heightFraction)
             .putFloat("x_fraction", cfg.xFraction)

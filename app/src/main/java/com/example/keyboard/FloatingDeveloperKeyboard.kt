@@ -22,30 +22,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,6 +90,7 @@ fun FloatingDeveloperKeyboard(
     val cfg = keyboardState.config
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
+    var showInlineCustomizer by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -96,29 +99,21 @@ fun FloatingDeveloperKeyboard(
     ) {
         val parentWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val parentHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        val isPortrait = maxWidth < maxHeight
 
-        // On narrow portrait screens, gently widen so keys remain ergonomic while still compact
-        val effectiveWFraction = if (isPortrait) cfg.widthFraction.coerceAtLeast(0.84f) else cfg.widthFraction
-        val effectiveHFraction = if (isPortrait) cfg.heightFraction.coerceAtMost(0.46f) else cfg.heightFraction
+        // Default compact size: 280dp x 160dp (expands slightly when inline customizer is open)
+        val desiredWDp = if (showInlineCustomizer) cfg.widthDp.coerceAtLeast(290f) else cfg.widthDp
+        val desiredHDp = if (showInlineCustomizer) cfg.heightDp.coerceAtLeast(210f) else cfg.heightDp
+        val panelWidthDp = desiredWDp.dp.coerceAtMost(maxWidth - 12.dp).coerceAtLeast(220.dp)
+        val panelHeightDp = desiredHDp.dp.coerceAtMost(maxHeight - 12.dp).coerceAtLeast(130.dp)
 
-        val panelWidthPx = (parentWidthPx * effectiveWFraction).coerceIn(
-            with(density) { 260.dp.toPx() }.coerceAtMost(parentWidthPx * 0.96f),
-            parentWidthPx * 0.96f,
-        )
-        val panelHeightPx = (parentHeightPx * effectiveHFraction).coerceIn(
-            with(density) { 188.dp.toPx() }.coerceAtMost(parentHeightPx * 0.80f),
-            parentHeightPx * 0.80f,
-        )
+        val panelWidthPx = with(density) { panelWidthDp.toPx() }
+        val panelHeightPx = with(density) { panelHeightDp.toPx() }
 
         val maxOffsetX = (parentWidthPx - panelWidthPx).coerceAtLeast(0f)
         val maxOffsetY = (parentHeightPx - panelHeightPx).coerceAtLeast(0f)
 
         val currentOffsetX = (cfg.xFraction * parentWidthPx).coerceIn(0f, maxOffsetX)
         val currentOffsetY = (cfg.yFraction * parentHeightPx).coerceIn(0f, maxOffsetY)
-
-        val panelWidthDp = with(density) { panelWidthPx.toDp() }
-        val panelHeightDp = with(density) { panelHeightPx.toDp() }
 
         var liveDragX by remember(cfg.xFraction) { mutableFloatStateOf(currentOffsetX) }
         var liveDragY by remember(cfg.yFraction) { mutableFloatStateOf(currentOffsetY) }
@@ -131,213 +126,152 @@ fun FloatingDeveloperKeyboard(
                 .alpha(cfg.opacity)
                 .focusProperties { canFocus = false }
                 .testTag("floating_developer_keyboard"),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             color = SlatePanel.copy(alpha = 0.96f),
-            border = BorderStroke(1.2.dp, accent.copy(alpha = 0.55f)),
-            shadowElevation = 18.dp,
-            tonalElevation = 10.dp,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+            shadowElevation = 14.dp,
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // 1. Top Drag Handle & Control Bar (opacity slider, snap, gear, hide)
-                    KeyboardHeaderBar(
-                        targetLabel = keyboardState.activeTarget?.label ?: "DEV",
-                        opacity = cfg.opacity,
-                        snapCorner = cfg.snapCorner,
-                        accent = accent,
-                        onDragStart = {
-                            liveDragX = currentOffsetX
-                            liveDragY = currentOffsetY
-                        },
-                        onDragDelta = { dx, dy ->
-                            liveDragX = (liveDragX + dx).coerceIn(0f, maxOffsetX)
-                            liveDragY = (liveDragY + dy).coerceIn(0f, maxOffsetY)
-                            keyboardState.setPosition(
-                                xFraction = liveDragX / parentWidthPx,
-                                yFraction = liveDragY / parentHeightPx,
-                                snapCorner = KeyboardSnapCorner.FREE,
-                            )
-                        },
-                        onDragEnd = {
-                            val snapThreshold = with(density) { 26.dp.toPx() }
-                            val nearLeft = liveDragX <= snapThreshold
-                            val nearRight = liveDragX >= maxOffsetX - snapThreshold
-                            val nearTop = liveDragY <= snapThreshold
-                            val nearBottom = liveDragY >= maxOffsetY - snapThreshold
-                            val centerX = kotlin.math.abs(liveDragX - maxOffsetX / 2f) <= snapThreshold
-
-                            val snapped = when {
-                                nearTop && nearLeft -> KeyboardSnapCorner.TOP_LEFT
-                                nearTop && nearRight -> KeyboardSnapCorner.TOP_RIGHT
-                                nearBottom && nearLeft -> KeyboardSnapCorner.BOTTOM_LEFT
-                                nearBottom && nearRight -> KeyboardSnapCorner.BOTTOM_RIGHT
-                                nearBottom && centerX -> KeyboardSnapCorner.BOTTOM_CENTER
-                                else -> null
-                            }
-                            if (snapped != null) {
-                                keyboardState.snapTo(snapped)
-                            }
-                        },
-                        onOpacityChange = { keyboardState.setOpacity(it) },
-                        onCycleSnap = {
-                            val order = listOf(
-                                KeyboardSnapCorner.BOTTOM_RIGHT,
-                                KeyboardSnapCorner.BOTTOM_CENTER,
-                                KeyboardSnapCorner.BOTTOM_LEFT,
-                                KeyboardSnapCorner.TOP_LEFT,
-                                KeyboardSnapCorner.TOP_RIGHT,
-                            )
-                            val nextIdx = (order.indexOf(cfg.snapCorner) + 1) % order.size
-                            keyboardState.snapTo(order[nextIdx])
-                        },
-                        onOpenCustomizer = { keyboardState.isCustomizerOpen = true },
-                        onHide = { keyboardState.setVisible(false) },
-                    )
-
-                    // 2. Quick Layout Tabs + Editable Macro Strip
-                    KeyboardMacroAndLayoutBar(
-                        activeMode = cfg.layoutMode,
-                        macros = cfg.macros,
-                        accent = accent,
-                        keySpacingDp = cfg.keySpacingDp,
-                        fontScale = cfg.keyFontScale,
-                        onSelectMode = { keyboardState.setLayoutMode(it) },
-                        onMacroClick = { keyboardState.dispatch(KeyboardInputEvent.InsertText(it.text)) },
-                    )
-
-                    // 3. Active Keyboard Body (scaled proportionally to current panel size)
-                    val bodyModifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(
-                            start = 6.dp,
-                            end = 6.dp,
-                            top = 3.dp,
-                            bottom = 8.dp,
-                        )
-                    when (cfg.layoutMode) {
-                        KeyboardLayoutMode.COMPACT_QWERTY -> CompactQwertyBody(
-                            keyboardState = keyboardState,
-                            accent = accent,
-                            modifier = bodyModifier,
-                        )
-                        KeyboardLayoutMode.ONE_HANDED_MINI -> OneHandedMiniBody(
-                            keyboardState = keyboardState,
-                            accent = accent,
-                            modifier = bodyModifier,
-                        )
-                        KeyboardLayoutMode.SYMBOL_NAV_PAD -> SymbolNavPadBody(
-                            keyboardState = keyboardState,
-                            accent = accent,
-                            modifier = bodyModifier,
-                        )
-                    }
-                }
-
-                // Bottom-Right Corner Resize Handle (scales width + height smoothly)
-                Box(
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Ultra-clean Top Bar: Drag Handle (⋮⋮), - / + Size, ⚙ Customize, × Close
+                Row(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(28.dp)
-                        .pointerInput(parentWidthPx, parentHeightPx) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                val nextW = keyboardState.config.widthFraction + (dragAmount.x / parentWidthPx)
-                                val nextH = keyboardState.config.heightFraction + (dragAmount.y / parentHeightPx)
-                                keyboardState.setSize(nextW, nextH, anchorRight = false)
-                            }
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .background(SlateObsidian)
+                        .pointerInput(parentWidthPx, parentHeightPx, panelWidthPx, panelHeightPx) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    liveDragX = currentOffsetX
+                                    liveDragY = currentOffsetY
+                                },
+                                onDragEnd = {
+                                    val snapMargin = with(density) { 28.dp.toPx() }
+                                    val nearLeft = liveDragX <= snapMargin
+                                    val nearRight = liveDragX >= maxOffsetX - snapMargin
+                                    val nearTop = liveDragY <= snapMargin
+                                    val nearBottom = liveDragY >= maxOffsetY - snapMargin
+                                    val corner = when {
+                                        nearTop && nearLeft -> KeyboardSnapCorner.TOP_LEFT
+                                        nearTop && nearRight -> KeyboardSnapCorner.TOP_RIGHT
+                                        nearBottom && nearLeft -> KeyboardSnapCorner.BOTTOM_LEFT
+                                        nearBottom && nearRight -> KeyboardSnapCorner.BOTTOM_RIGHT
+                                        else -> null
+                                    }
+                                    if (corner != null) {
+                                        keyboardState.snapTo(corner)
+                                    }
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    liveDragX = (liveDragX + dragAmount.x).coerceIn(0f, maxOffsetX)
+                                    liveDragY = (liveDragY + dragAmount.y).coerceIn(0f, maxOffsetY)
+                                    keyboardState.setPosition(
+                                        xFraction = liveDragX / parentWidthPx,
+                                        yFraction = liveDragY / parentHeightPx,
+                                        snapCorner = KeyboardSnapCorner.FREE,
+                                    )
+                                },
+                            )
                         }
-                        .semantics { contentDescription = "Resize keyboard corner" }
-                        .testTag("kb_resize_corner_br"),
-                    contentAlignment = Alignment.BottomEnd,
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.OpenInFull,
-                        contentDescription = null,
-                        tint = accent.copy(alpha = 0.85f),
-                        modifier = Modifier
-                            .padding(3.dp)
-                            .size(13.dp),
+                        imageVector = Icons.Rounded.DragIndicator,
+                        contentDescription = "Drag floating keyboard",
+                        tint = TextMuted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = if (showInlineCustomizer) "Customize" else (keyboardState.activeTarget?.label ?: "Keys"),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+
+                    // Instant - / + Size Buttons
+                    BarIconBtn(
+                        icon = Icons.Rounded.Remove,
+                        contentDescription = "Shrink keyboard",
+                        tint = TextPrimary,
+                        onClick = { keyboardState.adjustSizeBy(-28f, -16f) },
+                    )
+                    BarIconBtn(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "Enlarge keyboard",
+                        tint = TextPrimary,
+                        onClick = { keyboardState.adjustSizeBy(28f, 16f) },
+                    )
+
+                    // Toggle Simple Inline Customizer
+                    BarIconBtn(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Customize keys",
+                        tint = if (showInlineCustomizer) TerminalEmerald else TextSecondary,
+                        highlighted = showInlineCustomizer,
+                        tag = "kb_customizer_button",
+                        onClick = { showInlineCustomizer = !showInlineCustomizer },
+                    )
+
+                    // Close
+                    BarIconBtn(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close floating keyboard",
+                        tint = DangerRose,
+                        tag = "kb_close_button",
+                        onClick = { keyboardState.setVisible(false) },
                     )
                 }
 
-                // Bottom-Left Corner Resize Handle (scales width leftwards + height)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .size(24.dp)
-                        .pointerInput(parentWidthPx, parentHeightPx) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                val nextW = keyboardState.config.widthFraction - (dragAmount.x / parentWidthPx)
-                                val nextH = keyboardState.config.heightFraction + (dragAmount.y / parentHeightPx)
-                                keyboardState.setSize(nextW, nextH, anchorRight = true)
-                            }
-                        }
-                        .semantics { contentDescription = "Resize keyboard left corner" },
-                    contentAlignment = Alignment.BottomStart,
-                ) {
-                    Box(
+                if (showInlineCustomizer) {
+                    InlineKeyboardCustomizer(
+                        keyboardState = keyboardState,
+                        accent = accent,
+                        onDone = { showInlineCustomizer = false },
                         modifier = Modifier
-                            .padding(5.dp)
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(SlateBorder.copy(alpha = 0.9f)),
+                            .weight(1f)
+                            .fillMaxWidth(),
                     )
-                }
-
-                // Right Edge Resize Strip
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(10.dp)
-                        .fillMaxHeight(0.55f)
-                        .pointerInput(parentWidthPx) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                val nextW = keyboardState.config.widthFraction + (dragAmount.x / parentWidthPx)
-                                keyboardState.setSize(nextW, keyboardState.config.heightFraction, anchorRight = false)
-                            }
-                        },
-                )
-
-                // Left Edge Resize Strip
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(10.dp)
-                        .fillMaxHeight(0.55f)
-                        .pointerInput(parentWidthPx) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                val nextW = keyboardState.config.widthFraction - (dragAmount.x / parentWidthPx)
-                                keyboardState.setSize(nextW, keyboardState.config.heightFraction, anchorRight = true)
-                            }
-                        },
-                )
-
-                // Bottom Edge Resize Strip
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .height(9.dp)
-                        .fillMaxWidth(0.5f)
-                        .pointerInput(parentHeightPx) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                val nextH = keyboardState.config.heightFraction + (dragAmount.y / parentHeightPx)
-                                keyboardState.setSize(keyboardState.config.widthFraction, nextH, anchorRight = false)
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
+                } else {
+                    // Clean Mode Switcher: Mini QWERTY vs Code Symbols
+                    Row(
                         modifier = Modifier
-                            .width(34.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(SlateBorder.copy(alpha = 0.85f)),
-                    )
+                            .fillMaxWidth()
+                            .height(22.dp)
+                            .background(SlateObsidian.copy(alpha = 0.65f))
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val isSymbols = cfg.layoutMode == KeyboardLayoutMode.SYMBOL_NAV_PAD
+                        MiniModeTab(
+                            label = "Mini QWERTY",
+                            selected = !isSymbols,
+                            accent = accent,
+                            onClick = { keyboardState.setLayoutMode(KeyboardLayoutMode.COMPACT_QWERTY) },
+                        )
+                        MiniModeTab(
+                            label = "Code Symbols",
+                            selected = isSymbols,
+                            accent = accent,
+                            onClick = { keyboardState.setLayoutMode(KeyboardLayoutMode.SYMBOL_NAV_PAD) },
+                        )
+                    }
+
+                    val bodyMod = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(4.dp)
+
+                    if (cfg.layoutMode == KeyboardLayoutMode.SYMBOL_NAV_PAD) {
+                        CompactSymbolsBody(keyboardState = keyboardState, accent = accent, modifier = bodyMod)
+                    } else {
+                        CompactMiniQwertyBody(keyboardState = keyboardState, accent = accent, modifier = bodyMod)
+                    }
                 }
             }
         }
@@ -345,79 +279,416 @@ fun FloatingDeveloperKeyboard(
 }
 
 @Composable
-private fun KeyboardHeaderBar(
-    targetLabel: String,
-    opacity: Float,
-    snapCorner: KeyboardSnapCorner,
+private fun InlineKeyboardCustomizer(
+    keyboardState: KeyboardStateHolder,
     accent: Color,
-    onDragStart: () -> Unit,
-    onDragDelta: (Float, Float) -> Unit,
-    onDragEnd: () -> Unit,
-    onOpacityChange: (Float) -> Unit,
-    onCycleSnap: () -> Unit,
-    onOpenCustomizer: () -> Unit,
-    onHide: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(34.dp)
-            .background(SlateObsidian.copy(alpha = 0.94f))
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { onDragStart() },
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragEnd() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        onDragDelta(dragAmount.x, dragAmount.y)
-                    },
-                )
-            }
-            .padding(start = 6.dp, end = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val cfg = keyboardState.config
+    var selectedSlot by remember { mutableStateOf<String?>(null) }
+    var slotText by remember { mutableStateOf("") }
+    var editSymbolIdx by remember { mutableStateOf<Int?>(null) }
+    var symbolText by remember { mutableStateOf("") }
+
+    Column(
+        modifier = modifier
+            .background(SlatePanel)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(
-            imageVector = Icons.Rounded.DragIndicator,
-            contentDescription = "Drag keyboard",
-            tint = TextMuted,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(modifier = Modifier.width(3.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(5.dp))
-                .background(accent.copy(alpha = 0.16f))
-                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-        ) {
-            Text(
-                text = targetLabel,
-                style = TextStyle(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
-                ),
-                maxLines = 1,
+        // 1. One-Tap Layout Toggle
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            val isSymbols = cfg.layoutMode == KeyboardLayoutMode.SYMBOL_NAV_PAD
+            MiniModeTab(
+                label = "Mini QWERTY",
+                selected = !isSymbols,
+                accent = accent,
+                onClick = { keyboardState.setLayoutMode(KeyboardLayoutMode.COMPACT_QWERTY) },
+            )
+            MiniModeTab(
+                label = "Code Symbols",
+                selected = isSymbols,
+                accent = accent,
+                onClick = { keyboardState.setLayoutMode(KeyboardLayoutMode.SYMBOL_NAV_PAD) },
             )
         }
 
-        Spacer(modifier = Modifier.width(6.dp))
+        // 2. Width, Height, Transparency Sliders
+        CompactSlider("Width ${cfg.widthDp.roundToInt()}dp", cfg.widthDp, 220f..480f, accent) {
+            keyboardState.setSizeDp(it, cfg.heightDp)
+        }
+        CompactSlider("Height ${cfg.heightDp.roundToInt()}dp", cfg.heightDp, 130f..280f, accent) {
+            keyboardState.setSizeDp(cfg.widthDp, it)
+        }
+        CompactSlider("Opacity ${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0.40f..1.0f, accent) {
+            keyboardState.setOpacity(it)
+        }
 
-        // Direct Opacity Slider (40% - 100%)
+        // 3. Tap any Symbol / Shortcut Key to change it
         Text(
-            text = "${(opacity * 100).roundToInt()}%",
-            style = TextStyle(
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 9.sp,
-                color = TextMuted,
-            ),
+            text = "Tap any key to edit (e.g. Tab, { }, ;, .com):",
+            fontSize = 9.5.sp,
+            color = TextMuted,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            cfg.customSymbolRow.forEachIndexed { idx, sym ->
+                Box(
+                    modifier = Modifier
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (editSymbolIdx == idx) accent.copy(alpha = 0.28f) else SlateSurface)
+                        .border(1.dp, if (editSymbolIdx == idx) accent else SlateBorder, RoundedCornerShape(5.dp))
+                        .clickable {
+                            editSymbolIdx = idx
+                            symbolText = sym
+                            selectedSlot = null
+                        }
+                        .padding(horizontal = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(sym, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextPrimary)
+                }
+            }
+        }
+
+        if (editSymbolIdx != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OutlinedTextField(
+                    value = symbolText,
+                    onValueChange = { symbolText = it },
+                    singleLine = true,
+                    placeholder = { Text("New key or .com", fontSize = 10.sp) },
+                    textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = TextPrimary),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, unfocusedBorderColor = SlateBorder),
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accent)
+                        .clickable {
+                            editSymbolIdx?.let { keyboardState.updateSymbolAt(it, symbolText) }
+                            editSymbolIdx = null
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Save", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SlateObsidian)
+                }
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf("Tab", "{ }", "( )", ";", ".com", "=>", "println()").forEach { preset ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(TerminalEmerald.copy(alpha = 0.16f))
+                            .clickable {
+                                editSymbolIdx?.let { keyboardState.updateSymbolAt(it, preset) }
+                                editSymbolIdx = null
+                            }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    ) {
+                        Text(preset, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, color = TerminalEmerald)
+                    }
+                }
+            }
+        }
+
+        // 4. Tap any QWERTY key to remap
+        defaultQwertyRows().first().let { topRow ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                topRow.forEachIndexed { colIdx, defaultChar ->
+                    val slotKey = "qwerty_0_$colIdx"
+                    val shown = cfg.customRowOverrides[slotKey] ?: defaultChar
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (selectedSlot == slotKey) accent.copy(alpha = 0.25f) else SlateSurface)
+                            .border(0.75.dp, if (selectedSlot == slotKey) accent else SlateBorder, RoundedCornerShape(4.dp))
+                            .clickable {
+                                selectedSlot = slotKey
+                                slotText = shown
+                                editSymbolIdx = null
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(shown, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp, color = TextPrimary)
+                    }
+                }
+            }
+        }
+
+        if (selectedSlot != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OutlinedTextField(
+                    value = slotText,
+                    onValueChange = { slotText = it },
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = TextPrimary),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, unfocusedBorderColor = SlateBorder),
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accent)
+                        .clickable {
+                            selectedSlot?.let { keyboardState.setRowKeyOverride(it, slotText) }
+                            selectedSlot = null
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Set", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SlateObsidian)
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Reset",
+                fontSize = 10.sp,
+                color = DangerRose,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .clickable { keyboardState.resetDefaults() }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(accent)
+                    .clickable(onClick = onDone)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text("Done", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SlateObsidian)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactMiniQwertyBody(
+    keyboardState: KeyboardStateHolder,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val cfg = keyboardState.config
+    val gap = cfg.keySpacingDp.dp
+    val rows = remember { defaultQwertyRows() }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+        // Slim Symbol / Shortcut Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.88f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            cfg.customSymbolRow.forEach { sym ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(SlateSurfaceElevated)
+                        .border(0.75.dp, SlateBorder.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+                        .clickable {
+                            when (sym) {
+                                "Tab" -> keyboardState.dispatch(KeyboardInputEvent.Tab)
+                                else -> keyboardState.pressTextKey(sym)
+                            }
+                        }
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(sym, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = accent)
+                }
+            }
+        }
+
+        rows.forEachIndexed { rIdx, rowKeys ->
+            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                if (rIdx == 2) {
+                    KeyCap("⇧", 1.2f, accent, keyboardState.isShiftOn || keyboardState.isCapsLockOn) {
+                        keyboardState.toggleShift()
+                    }
+                }
+                rowKeys.forEachIndexed { cIdx, ch ->
+                    val label = keyboardState.resolveKeyLabel("qwerty_${rIdx}_$cIdx", ch)
+                    KeyCap(label, 1f, accent) { keyboardState.pressTextKey(label) }
+                }
+                if (rIdx == 2) {
+                    IconKeyCap(Icons.AutoMirrored.Rounded.Backspace, "Backspace", 1.25f, DangerRose) {
+                        keyboardState.dispatch(KeyboardInputEvent.Backspace)
+                    }
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth().weight(0.95f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            KeyCap("Tab", 0.95f, TerminalEmerald) { keyboardState.dispatch(KeyboardInputEvent.Tab) }
+            KeyCap("Ctrl", 0.95f, UbuntuAmber, keyboardState.isCtrlOn) { keyboardState.isCtrlOn = !keyboardState.isCtrlOn }
+            KeyCap("Space", 2.4f, accent) { keyboardState.pressTextKey(" ") }
+            KeyCap(".com", 1.05f, accent) { keyboardState.pressTextKey(".com") }
+            IconKeyCap(Icons.AutoMirrored.Rounded.KeyboardReturn, "Enter", 1.2f, SlateObsidian, accent) {
+                keyboardState.dispatch(KeyboardInputEvent.Enter)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactSymbolsBody(
+    keyboardState: KeyboardStateHolder,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val gap = keyboardState.config.keySpacingDp.dp
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            listOf("{", "}", "(", ")", "[", "]", "<", ">").forEach { sym ->
+                KeyCap(sym, 1f, accent) { keyboardState.pressTextKey(sym) }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            listOf(";", ":", "=", "!", "&", "|", "/", "\"").forEach { sym ->
+                KeyCap(sym, 1f, accent) { keyboardState.pressTextKey(sym) }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            listOf("'", "_", "#", "$", "+", "-", "*", ".com").forEach { sym ->
+                KeyCap(sym, 1f, accent) { keyboardState.pressTextKey(sym) }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            KeyCap("Tab", 1f, TerminalEmerald) { keyboardState.dispatch(KeyboardInputEvent.Tab) }
+            IconKeyCap(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Left", 0.8f, accent) {
+                keyboardState.dispatch(KeyboardInputEvent.ArrowLeft)
+            }
+            IconKeyCap(Icons.Rounded.KeyboardArrowUp, "Up", 0.8f, accent) {
+                keyboardState.dispatch(KeyboardInputEvent.ArrowUp)
+            }
+            IconKeyCap(Icons.Rounded.KeyboardArrowDown, "Down", 0.8f, accent) {
+                keyboardState.dispatch(KeyboardInputEvent.ArrowDown)
+            }
+            IconKeyCap(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Right", 0.8f, accent) {
+                keyboardState.dispatch(KeyboardInputEvent.ArrowRight)
+            }
+            KeyCap("^C", 0.85f, DangerRose) { keyboardState.dispatch(KeyboardInputEvent.CtrlShortcut('c')) }
+            KeyCap("^V", 0.85f, accent) { keyboardState.dispatch(KeyboardInputEvent.CtrlShortcut('v')) }
+            IconKeyCap(Icons.AutoMirrored.Rounded.Backspace, "Backspace", 0.9f, DangerRose) {
+                keyboardState.dispatch(KeyboardInputEvent.Backspace)
+            }
+            IconKeyCap(Icons.AutoMirrored.Rounded.KeyboardReturn, "Enter", 1f, SlateObsidian, accent) {
+                keyboardState.dispatch(KeyboardInputEvent.Enter)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.MiniModeTab(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .height(18.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (selected) accent.copy(alpha = 0.24f) else SlateSurface.copy(alpha = 0.6f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 9.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) accent else TextSecondary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun BarIconBtn(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    highlighted: Boolean = false,
+    tag: String? = null,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (highlighted) tint.copy(alpha = 0.2f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription }
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+    }
+}
+
+@Composable
+private fun CompactSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    accent: Color,
+    onChange: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = label,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 9.sp,
+            color = TextSecondary,
+            modifier = Modifier.width(82.dp),
         )
         Slider(
-            value = opacity,
-            onValueChange = onOpacityChange,
-            valueRange = 0.40f..1.0f,
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
@@ -425,677 +696,8 @@ private fun KeyboardHeaderBar(
             ),
             modifier = Modifier
                 .weight(1f)
-                .height(22.dp)
-                .padding(horizontal = 2.dp)
-                .testTag("kb_opacity_slider"),
+                .height(20.dp),
         )
-
-        // Snap Corner Quick Button
-        HeaderMiniAction(
-            label = snapCorner.shortLabel,
-            icon = Icons.Rounded.PushPin,
-            tint = if (snapCorner == KeyboardSnapCorner.FREE) TextMuted else accent,
-            contentDescription = "Snap keyboard corner",
-            onClick = onCycleSnap,
-        )
-
-        // Gear Customizer Button
-        HeaderMiniIconButton(
-            icon = Icons.Rounded.Settings,
-            tint = TextPrimary,
-            contentDescription = "Customize floating keyboard",
-            tag = "kb_customizer_button",
-            onClick = onOpenCustomizer,
-        )
-
-        // Hide Keyboard Button
-        HeaderMiniIconButton(
-            icon = Icons.Rounded.Close,
-            tint = TextSecondary,
-            contentDescription = "Hide floating keyboard",
-            tag = "kb_close_button",
-            onClick = onHide,
-        )
-    }
-}
-
-@Composable
-private fun HeaderMiniAction(
-    label: String,
-    icon: ImageVector,
-    tint: Color,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(24.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(SlateSurface.copy(alpha = 0.7f))
-            .clickable(onClick = onClick)
-            .semantics { this.contentDescription = contentDescription }
-            .padding(horizontal = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(11.dp))
-        Text(
-            text = label,
-            style = TextStyle(
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = tint,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun HeaderMiniIconButton(
-    icon: ImageVector,
-    tint: Color,
-    contentDescription: String,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .size(28.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .semantics { this.contentDescription = contentDescription }
-            .testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
-    }
-}
-
-@Composable
-private fun KeyboardMacroAndLayoutBar(
-    activeMode: KeyboardLayoutMode,
-    macros: List<CustomMacroKey>,
-    accent: Color,
-    keySpacingDp: Float,
-    fontScale: Float,
-    onSelectMode: (KeyboardLayoutMode) -> Unit,
-    onMacroClick: (CustomMacroKey) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(28.dp)
-            .background(SlateObsidian.copy(alpha = 0.72f))
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(keySpacingDp.dp),
-    ) {
-        KeyboardLayoutMode.entries.forEach { mode ->
-            val selected = mode == activeMode
-            Box(
-                modifier = Modifier
-                    .height(21.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(if (selected) accent.copy(alpha = 0.24f) else SlateSurface.copy(alpha = 0.65f))
-                    .border(
-                        1.dp,
-                        if (selected) accent.copy(alpha = 0.7f) else SlateBorder.copy(alpha = 0.45f),
-                        RoundedCornerShape(5.dp),
-                    )
-                    .clickable { onSelectMode(mode) }
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = mode.shortLabel,
-                    style = TextStyle(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = (9f * fontScale).sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) accent else TextSecondary,
-                    ),
-                    maxLines = 1,
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .height(14.dp)
-                .background(SlateBorder.copy(alpha = 0.6f)),
-        )
-
-        macros.forEach { macro ->
-            Box(
-                modifier = Modifier
-                    .height(21.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(TerminalEmerald.copy(alpha = 0.14f))
-                    .border(1.dp, TerminalEmerald.copy(alpha = 0.35f), RoundedCornerShape(5.dp))
-                    .clickable { onMacroClick(macro) }
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = macro.label,
-                    style = TextStyle(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = (9f * fontScale).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TerminalEmerald,
-                    ),
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompactQwertyBody(
-    keyboardState: KeyboardStateHolder,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    val cfg = keyboardState.config
-    val gap = cfg.keySpacingDp.dp
-    val fs = cfg.keyFontScale
-    val rows = remember { defaultQwertyRows() }
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(gap),
-    ) {
-        // Custom Symbol Row (horizontally scrollable so unlimited symbols fit compactly)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.92f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            cfg.customSymbolRow.forEach { sym ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width((28f * fs).dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(SlateSurfaceElevated.copy(alpha = 0.85f))
-                        .border(1.dp, SlateBorder.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                        .clickable { keyboardState.pressTextKey(sym) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = sym,
-                        style = TextStyle(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = (11f * fs).sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accent,
-                        ),
-                    )
-                }
-            }
-        }
-
-        // 3 Compact QWERTY Rows
-        rows.forEachIndexed { rowIdx, rowKeys ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                if (rowIdx == 2) {
-                    KeyCap(
-                        label = if (keyboardState.isCapsLockOn) "CAPS" else "⇧",
-                        weight = 1.25f,
-                        isActive = keyboardState.isShiftOn || keyboardState.isCapsLockOn,
-                        accent = accent,
-                        fontScale = fs,
-                        onClick = { keyboardState.toggleShift() },
-                    )
-                }
-                rowKeys.forEachIndexed { colIdx, defaultKey ->
-                    val slotKey = "qwerty_${rowIdx}_$colIdx"
-                    val label = keyboardState.resolveKeyLabel(slotKey, defaultKey)
-                    KeyCap(
-                        label = label,
-                        weight = 1f,
-                        accent = accent,
-                        fontScale = fs,
-                        onClick = { keyboardState.pressTextKey(label) },
-                    )
-                }
-                if (rowIdx == 2) {
-                    IconKeyCap(
-                        icon = Icons.AutoMirrored.Rounded.Backspace,
-                        contentDescription = "Backspace",
-                        weight = 1.35f,
-                        tint = DangerRose,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.Backspace) },
-                    )
-                }
-            }
-        }
-
-        // Bottom Modifier + Space + Arrows + Enter Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1.02f),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            KeyCap(
-                label = "Ctrl",
-                weight = 1.15f,
-                isActive = keyboardState.isCtrlOn,
-                accent = UbuntuAmber,
-                fontScale = fs,
-                onClick = { keyboardState.isCtrlOn = !keyboardState.isCtrlOn },
-            )
-            KeyCap(
-                label = "Tab",
-                weight = 0.95f,
-                accent = TerminalEmerald,
-                fontScale = fs,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.Tab) },
-            )
-            KeyCap(
-                label = "Space",
-                weight = 2.6f,
-                accent = accent,
-                fontScale = fs,
-                onClick = { keyboardState.pressTextKey(" ") },
-            )
-            IconKeyCap(
-                icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                contentDescription = "Left Arrow",
-                weight = 0.85f,
-                tint = TextPrimary,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.ArrowLeft) },
-            )
-            IconKeyCap(
-                icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "Right Arrow",
-                weight = 0.85f,
-                tint = TextPrimary,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.ArrowRight) },
-            )
-            IconKeyCap(
-                icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
-                contentDescription = "Enter",
-                weight = 1.35f,
-                tint = SlateObsidian,
-                containerColor = accent,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.Enter) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun OneHandedMiniBody(
-    keyboardState: KeyboardStateHolder,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    val cfg = keyboardState.config
-    val gap = cfg.keySpacingDp.dp
-    val fs = cfg.keyFontScale
-
-    val gridRows = when (keyboardState.miniLayerIndex) {
-        1 -> listOf(
-            listOf("1", "2", "3", "+", "-"),
-            listOf("4", "5", "6", "*", "/"),
-            listOf("7", "8", "9", "=", "%"),
-            listOf("0", ".", ",", "_", ";"),
-        )
-        2 -> listOf(
-            listOf("{", "}", "(", ")", "["),
-            listOf("]", "<", ">", ":", ";"),
-            listOf("\"", "'", "`", "#", "$"),
-            listOf("!", "&", "|", "?", "\\"),
-        )
-        else -> listOf(
-            listOf("a", "b", "c", "d", "e", "f", "g"),
-            listOf("h", "i", "j", "k", "l", "m", "n"),
-            listOf("o", "p", "q", "r", "s", "t", "u"),
-            listOf("v", "w", "x", "y", "z", ".", ","),
-        )
-    }
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(gap),
-    ) {
-        // Layer Toggle + Quick Nav Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.9f),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            listOf("ABC" to 0, "123" to 1, "SYM" to 2).forEach { (label, idx) ->
-                KeyCap(
-                    label = label,
-                    weight = 1f,
-                    isActive = keyboardState.miniLayerIndex == idx,
-                    accent = accent,
-                    fontScale = fs,
-                    onClick = { keyboardState.miniLayerIndex = idx },
-                )
-            }
-            KeyCap(
-                label = "⇧",
-                weight = 0.85f,
-                isActive = keyboardState.isShiftOn || keyboardState.isCapsLockOn,
-                accent = UbuntuAmber,
-                fontScale = fs,
-                onClick = { keyboardState.toggleShift() },
-            )
-            KeyCap(
-                label = "Ctrl",
-                weight = 0.95f,
-                isActive = keyboardState.isCtrlOn,
-                accent = UbuntuAmber,
-                fontScale = fs,
-                onClick = { keyboardState.isCtrlOn = !keyboardState.isCtrlOn },
-            )
-        }
-
-        gridRows.forEach { row ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                row.forEach { ch ->
-                    val display = if ((keyboardState.isShiftOn || keyboardState.isCapsLockOn) && ch.length == 1 && ch[0].isLetter()) {
-                        ch.uppercase()
-                    } else {
-                        ch
-                    }
-                    KeyCap(
-                        label = display,
-                        weight = 1f,
-                        accent = accent,
-                        fontScale = fs,
-                        onClick = { keyboardState.pressTextKey(display) },
-                    )
-                }
-            }
-        }
-
-        // Bottom Controls
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            KeyCap(
-                label = "Tab",
-                weight = 1f,
-                accent = TerminalEmerald,
-                fontScale = fs,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.Tab) },
-            )
-            KeyCap(
-                label = "Space",
-                weight = 2f,
-                accent = accent,
-                fontScale = fs,
-                onClick = { keyboardState.pressTextKey(" ") },
-            )
-            IconKeyCap(
-                icon = Icons.AutoMirrored.Rounded.Backspace,
-                contentDescription = "Backspace",
-                weight = 1f,
-                tint = DangerRose,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.Backspace) },
-            )
-            IconKeyCap(
-                icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
-                contentDescription = "Enter",
-                weight = 1.1f,
-                tint = SlateObsidian,
-                containerColor = accent,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.Enter) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun SymbolNavPadBody(
-    keyboardState: KeyboardStateHolder,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    val cfg = keyboardState.config
-    val gap = cfg.keySpacingDp.dp
-    val fs = cfg.keyFontScale
-    val symRows = remember { defaultSymbolPadRows() }
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(gap),
-    ) {
-        // Row 1: Action / Shortcut Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.95f),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            KeyCap(
-                label = "Esc",
-                weight = 1f,
-                accent = UbuntuAmber,
-                fontScale = fs,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.Escape) },
-            )
-            KeyCap(
-                label = "Tab",
-                weight = 1f,
-                accent = TerminalEmerald,
-                fontScale = fs,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.Tab) },
-            )
-            KeyCap(
-                label = "Ctrl",
-                weight = 1f,
-                isActive = keyboardState.isCtrlOn,
-                accent = UbuntuAmber,
-                fontScale = fs,
-                onClick = { keyboardState.isCtrlOn = !keyboardState.isCtrlOn },
-            )
-            KeyCap(
-                label = "Alt",
-                weight = 1f,
-                isActive = keyboardState.isAltOn,
-                accent = UbuntuAmber,
-                fontScale = fs,
-                onClick = { keyboardState.isAltOn = !keyboardState.isAltOn },
-            )
-            KeyCap(
-                label = "^C",
-                weight = 0.9f,
-                accent = DangerRose,
-                fontScale = fs,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.CtrlShortcut('c')) },
-            )
-            KeyCap(
-                label = "^V",
-                weight = 0.9f,
-                accent = accent,
-                fontScale = fs,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.CtrlShortcut('v')) },
-            )
-            KeyCap(
-                label = "^S",
-                weight = 0.9f,
-                accent = TerminalEmerald,
-                fontScale = fs,
-                onClick = { keyboardState.dispatch(KeyboardInputEvent.CtrlShortcut('s')) },
-            )
-        }
-
-        // Symbol Matrix + Right Navigation D-Pad
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(3.6f),
-            horizontalArrangement = Arrangement.spacedBy(gap + 2.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(3.2f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                symRows.take(3).forEachIndexed { rIdx, row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(gap),
-                    ) {
-                        row.take(6).forEachIndexed { cIdx, ch ->
-                            val slotKey = "sym_${rIdx}_$cIdx"
-                            val label = keyboardState.resolveKeyLabel(slotKey, ch)
-                            KeyCap(
-                                label = label,
-                                weight = 1f,
-                                accent = accent,
-                                fontScale = fs,
-                                onClick = { keyboardState.pressTextKey(label) },
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    listOf("\"", "'", "->", "=>", "_", "#").forEach { tok ->
-                        KeyCap(
-                            label = tok,
-                            weight = 1f,
-                            accent = accent,
-                            fontScale = fs,
-                            onClick = { keyboardState.pressTextKey(tok) },
-                        )
-                    }
-                }
-            }
-
-            // Navigation D-Pad Column
-            Column(
-                modifier = Modifier
-                    .weight(1.4f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    KeyCap(
-                        label = "Home",
-                        weight = 1f,
-                        accent = TextSecondary,
-                        fontScale = fs * 0.85f,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.Home) },
-                    )
-                    KeyCap(
-                        label = "End",
-                        weight = 1f,
-                        accent = TextSecondary,
-                        fontScale = fs * 0.85f,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.End) },
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    Spacer(modifier = Modifier.weight(0.5f))
-                    IconKeyCap(
-                        icon = Icons.Rounded.KeyboardArrowUp,
-                        contentDescription = "Arrow Up",
-                        weight = 1f,
-                        tint = accent,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.ArrowUp) },
-                    )
-                    Spacer(modifier = Modifier.weight(0.5f))
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    IconKeyCap(
-                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Arrow Left",
-                        weight = 1f,
-                        tint = accent,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.ArrowLeft) },
-                    )
-                    IconKeyCap(
-                        icon = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Arrow Down",
-                        weight = 1f,
-                        tint = accent,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.ArrowDown) },
-                    )
-                    IconKeyCap(
-                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "Arrow Right",
-                        weight = 1f,
-                        tint = accent,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.ArrowRight) },
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    IconKeyCap(
-                        icon = Icons.AutoMirrored.Rounded.Backspace,
-                        contentDescription = "Backspace",
-                        weight = 1f,
-                        tint = DangerRose,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.Backspace) },
-                    )
-                    IconKeyCap(
-                        icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
-                        contentDescription = "Enter",
-                        weight = 1f,
-                        tint = SlateObsidian,
-                        containerColor = accent,
-                        onClick = { keyboardState.dispatch(KeyboardInputEvent.Enter) },
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1104,7 +706,6 @@ private fun RowScope.KeyCap(
     label: String,
     weight: Float,
     accent: Color,
-    fontScale: Float,
     isActive: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -1113,25 +714,23 @@ private fun RowScope.KeyCap(
             .weight(weight)
             .fillMaxHeight()
             .focusProperties { canFocus = false }
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (isActive) accent.copy(alpha = 0.28f) else SlateSurface.copy(alpha = 0.92f))
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (isActive) accent.copy(alpha = 0.28f) else SlateSurface)
             .border(
-                width = 1.dp,
-                color = if (isActive) accent.copy(alpha = 0.85f) else SlateBorder.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(6.dp),
+                width = 0.75.dp,
+                color = if (isActive) accent else SlateBorder.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(5.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp),
+            .padding(horizontal = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = TextStyle(
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = (11f * fontScale).sp,
-                fontWeight = if (isActive || label.length > 1) FontWeight.Bold else FontWeight.Medium,
-                color = if (isActive) accent else TextPrimary,
-            ),
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = if (label.length > 2) 8.5.sp else 10.sp,
+            fontWeight = if (isActive || label.length > 1) FontWeight.Bold else FontWeight.Medium,
+            color = if (isActive) accent else TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Clip,
         )
@@ -1144,7 +743,7 @@ private fun RowScope.IconKeyCap(
     contentDescription: String,
     weight: Float,
     tint: Color,
-    containerColor: Color = SlateSurfaceElevated.copy(alpha = 0.9f),
+    containerColor: Color = SlateSurfaceElevated,
     onClick: () -> Unit,
 ) {
     Box(
@@ -1152,18 +751,13 @@ private fun RowScope.IconKeyCap(
             .weight(weight)
             .fillMaxHeight()
             .focusProperties { canFocus = false }
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(containerColor)
-            .border(1.dp, SlateBorder.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+            .border(0.75.dp, SlateBorder.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
             .clickable(onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(16.dp),
-        )
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
     }
 }

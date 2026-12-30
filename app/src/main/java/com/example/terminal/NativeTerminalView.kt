@@ -172,11 +172,11 @@ fun NativeTerminalView(
             .fillMaxSize()
             .background(TermBg),
     ) {
-        // 1. Multi-Tab Terminal Session Bar
+        // 1. Ultra-Slim Multi-Tab Terminal Session Bar (26dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp)
+                .height(26.dp)
                 .background(TermHeader)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -185,39 +185,39 @@ fun NativeTerminalView(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 terminalState.sessions.forEach { session ->
                     val selected = session.id == active.id
                     Row(
                         modifier = Modifier
-                            .height(32.dp)
-                            .widthIn(min = 84.dp, max = 148.dp)
-                            .clip(RoundedCornerShape(7.dp))
+                            .height(22.dp)
+                            .widthIn(min = 76.dp, max = 140.dp)
+                            .clip(RoundedCornerShape(5.dp))
                             .background(if (selected) TermTabActive else Color.Transparent)
                             .border(
-                                width = 1.dp,
+                                width = 0.75.dp,
                                 color = if (selected) TermPromptUser.copy(alpha = 0.55f) else Color.Transparent,
-                                shape = RoundedCornerShape(7.dp),
+                                shape = RoundedCornerShape(5.dp),
                             )
                             .clickable { terminalState.selectSession(session.id) }
-                            .padding(start = 10.dp, end = 2.dp),
+                            .padding(start = 8.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (session.isRunning) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(11.dp),
-                                strokeWidth = 1.8.dp,
+                                modifier = Modifier.size(9.dp),
+                                strokeWidth = 1.5.dp,
                                 color = TermPromptUser,
                             )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                         }
                         Text(
                             text = session.title,
                             style = TextStyle(
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selected) TextPrimary else TextSecondary,
                             ),
@@ -227,8 +227,8 @@ fun NativeTerminalView(
                         )
                         Box(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(24.dp)
+                                .size(18.dp)
+                                .clip(RoundedCornerShape(4.dp))
                                 .clickable { terminalState.closeSession(session.id) },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -236,21 +236,25 @@ fun NativeTerminalView(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Close ${session.title}",
                                 tint = TextMuted,
-                                modifier = Modifier.size(13.dp),
+                                modifier = Modifier.size(11.dp),
                             )
                         }
                     }
                 }
             }
-            IconButton(
-                onClick = { terminalState.createSession() },
-                modifier = Modifier.testTag("terminal_new_tab"),
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { terminalState.createSession() }
+                    .testTag("terminal_new_tab"),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = "New terminal tab",
                     tint = TermPromptUser,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
@@ -367,40 +371,44 @@ fun NativeTerminalView(
                     .onFocusChanged { focusState ->
                         if (focusState.isFocused && terminalTarget != null) {
                             keyboard?.onTextFieldFocusGained(terminalTarget)
-                            if (keyboard?.config?.isVisible == true && keyboard.config.suppressSystemIme) {
+                            if (keyboard?.config?.suppressSystemIme == true) {
                                 softKeyboard?.hide()
                             }
                         }
                     }
                     .testTag("terminal_input"),
             )
-            IconButton(
-                onClick = {
-                    if (inputValue.text.isNotBlank()) {
-                        terminalState.executeCommand(inputValue.text, active.id)
-                        inputValue = TextFieldValue("")
-                    }
-                },
+            Box(
+                modifier = Modifier
+                    .size(width = 30.dp, height = 28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .clickable {
+                        if (inputValue.text.isNotBlank()) {
+                            terminalState.executeCommand(inputValue.text, active.id)
+                            inputValue = TextFieldValue("")
+                        }
+                    },
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Send,
                     contentDescription = "Execute command",
                     tint = TermPromptUser,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
 
-        // 4. Touch Helper Bar (↑, ↓, Tab, Ctrl+C, Clear, quick commands)
+        // 4. Ultra-Slim Touch Helper Bar (30dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(30.dp)
                 .background(TermHeader)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             TermKeyChip("↑", TermPromptPath) {
                 terminalState.navigateHistory(active.id, up = true)?.let {
@@ -451,20 +459,19 @@ private fun TermKeyChip(
 ) {
     Box(
         modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .height(34.dp)
-            .clip(RoundedCornerShape(7.dp))
+            .height(22.dp)
+            .clip(RoundedCornerShape(5.dp))
             .background(TermTabActive)
-            .border(1.dp, SlateBorder.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
+            .border(0.75.dp, SlateBorder.copy(alpha = 0.65f), RoundedCornerShape(5.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = TextStyle(
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = tint,
             ),

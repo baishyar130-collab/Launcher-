@@ -140,40 +140,45 @@ fun NativeCodeEditorView(
         val isNarrow = maxWidth < 500.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Top Action Toolbar (Explorer toggle, Save, Green Run/Preview, Open in Browser, Console toggle)
+            // 1. Ultra-Slim Top Action Toolbar (32dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(32.dp)
                     .background(OneDarkPalette.SidebarBg)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(
-                    onClick = { editorState.isSidebarOpen = !editorState.isSidebarOpen },
-                    modifier = Modifier.testTag("editor_toggle_sidebar"),
+                Box(
+                    modifier = Modifier
+                        .size(width = 28.dp, height = 26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { editorState.isSidebarOpen = !editorState.isSidebarOpen }
+                        .testTag("editor_toggle_sidebar"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ViewSidebar,
                         contentDescription = "Toggle File Explorer",
                         tint = if (editorState.isSidebarOpen) ElectricSky else TextSecondary,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
 
                 if (activeTab != null) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(languageColor(activeTab.language).copy(alpha = 0.16f))
-                            .border(1.dp, languageColor(activeTab.language).copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                            .border(0.75.dp, languageColor(activeTab.language).copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = activeTab.language.badge,
                             style = TextStyle(
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = languageColor(activeTab.language),
                             ),
@@ -181,11 +186,11 @@ fun NativeCodeEditorView(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 editorState.statusMessage?.let { msg ->
                     Text(
                         text = msg,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = OneDarkPalette.StringLiteral,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -194,89 +199,102 @@ fun NativeCodeEditorView(
                 } ?: Spacer(modifier = Modifier.weight(1f))
 
                 // Save Button (Ctrl+S)
-                IconButton(
-                    onClick = { editorState.saveActiveFile() },
-                    enabled = activeTab != null,
-                    modifier = Modifier.testTag("editor_save_button"),
+                Box(
+                    modifier = Modifier
+                        .size(width = 28.dp, height = 26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable(enabled = activeTab != null) { editorState.saveActiveFile() }
+                        .testTag("editor_save_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Save,
                         contentDescription = "Save file (Ctrl+S)",
                         tint = if (activeTab?.isDirty == true) OneDarkPalette.Type else TextSecondary,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
 
-                // Run / Preview Button (Green Play)
+                // Run / Preview Button (Compact Green Play Pill)
                 Row(
                     modifier = Modifier
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(if (activeTab != null) OneDarkPalette.StringLiteral else OneDarkPalette.Border)
                         .clickable(enabled = activeTab != null) {
                             editorState.runOrPreviewActiveFile()
                         }
                         .testTag("editor_run_button")
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = "Run or Preview file",
                         tint = SlateObsidian,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                     if (!isNarrow) {
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
                             text = if (activeTab?.language?.isWebPreviewable == true) "Preview" else "Run",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
                             color = SlateObsidian,
                         )
                     }
                 }
 
                 // Open in Multi-Tab Browser
-                IconButton(
-                    onClick = {
-                        if (activeTab != null) {
-                            editorState.saveActiveFile()
-                            val html = editorState.buildPreviewHtmlForActiveTab()
-                                ?: wrapCodePreviewForBrowser(activeTab.fileName, activeTab.content)
-                            onOpenInBrowser(activeTab.fileName, html)
+                Box(
+                    modifier = Modifier
+                        .size(width = 28.dp, height = 26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable(enabled = activeTab != null) {
+                            if (activeTab != null) {
+                                editorState.saveActiveFile()
+                                val html = editorState.buildPreviewHtmlForActiveTab()
+                                    ?: wrapCodePreviewForBrowser(activeTab.fileName, activeTab.content)
+                                onOpenInBrowser(activeTab.fileName, html)
+                            }
                         }
-                    },
-                    enabled = activeTab != null,
-                    modifier = Modifier.testTag("editor_open_browser_button"),
+                        .testTag("editor_open_browser_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.OpenInBrowser,
                         contentDescription = "Open in Multi-Tab Browser",
                         tint = ElectricSky,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
 
                 // Toggle Output Drawer
-                IconButton(
-                    onClick = {
-                        editorState.outputMode = if (editorState.outputMode == EditorOutputMode.HIDDEN) {
-                            if (activeTab?.language?.isWebPreviewable == true) {
-                                EditorOutputMode.PREVIEW_WEB
+                Box(
+                    modifier = Modifier
+                        .size(width = 28.dp, height = 26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable {
+                            editorState.outputMode = if (editorState.outputMode == EditorOutputMode.HIDDEN) {
+                                if (activeTab?.language?.isWebPreviewable == true) {
+                                    EditorOutputMode.PREVIEW_WEB
+                                } else {
+                                    EditorOutputMode.CONSOLE
+                                }
                             } else {
-                                EditorOutputMode.CONSOLE
+                                EditorOutputMode.HIDDEN
                             }
-                        } else {
-                            EditorOutputMode.HIDDEN
                         }
-                    },
-                    modifier = Modifier.testTag("editor_output_toggle"),
+                        .testTag("editor_output_toggle"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Terminal,
                         contentDescription = "Toggle Output Drawer",
                         tint = if (editorState.outputMode != EditorOutputMode.HIDDEN) TerminalEmerald else TextSecondary,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -367,11 +385,11 @@ fun NativeCodeEditorView(
 
                 // Editor Right Pane: Tab Bar + Code Viewport + Symbol Bar + Output Drawer
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    // Multi-File Tab Bar
+                    // Ultra-Slim Multi-File Tab Bar (26dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(38.dp)
+                            .height(26.dp)
                             .background(OneDarkPalette.TabBarBg)
                             .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
@@ -381,27 +399,27 @@ fun NativeCodeEditorView(
                             Row(
                                 modifier = Modifier
                                     .fillMaxHeight()
-                                    .widthIn(min = 96.dp, max = 180.dp)
+                                    .widthIn(min = 82.dp, max = 160.dp)
                                     .background(if (isSelected) OneDarkPalette.TabActiveBg else Color.Transparent)
                                     .border(
-                                        width = if (isSelected) 1.dp else 0.dp,
+                                        width = if (isSelected) 0.75.dp else 0.dp,
                                         color = if (isSelected) OneDarkPalette.Border else Color.Transparent,
                                     )
                                     .clickable { editorState.selectTab(tab.filePath) }
                                     .testTag("editor_tab_${tab.fileName}")
-                                    .padding(start = 10.dp, end = 4.dp),
+                                    .padding(start = 8.dp, end = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(7.dp)
+                                        .size(6.dp)
                                         .clip(CircleShape)
                                         .background(languageColor(tab.language)),
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = tab.fileName,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                     color = if (isSelected) TextPrimary else TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -411,14 +429,14 @@ fun NativeCodeEditorView(
                                     Text(
                                         text = "●",
                                         color = OneDarkPalette.Type,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                        fontSize = 9.sp,
+                                        modifier = Modifier.padding(horizontal = 3.dp),
                                     )
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(24.dp)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
                                         .clickable { editorState.closeTab(tab.filePath) },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -426,7 +444,7 @@ fun NativeCodeEditorView(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "Close ${tab.fileName}",
                                         tint = TextMuted,
-                                        modifier = Modifier.size(13.dp),
+                                        modifier = Modifier.size(12.dp),
                                     )
                                 }
                             }
@@ -627,7 +645,7 @@ private fun MonospaceCodeCanvas(
                     .onFocusChanged { focusState ->
                         if (focusState.isFocused && editorTarget != null) {
                             keyboard?.onTextFieldFocusGained(editorTarget)
-                            if (keyboard?.config?.isVisible == true && keyboard.config.suppressSystemIme) {
+                            if (keyboard?.config?.suppressSystemIme == true) {
                                 softKeyboard?.hide()
                             }
                         }
@@ -653,51 +671,62 @@ private fun DeveloperSymbolBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(30.dp)
             .background(OneDarkPalette.TabBarBg)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        IconButton(onClick = onUndo, enabled = canUndo) {
+        Box(
+            modifier = Modifier
+                .size(width = 26.dp, height = 24.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(enabled = canUndo, onClick = onUndo),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Undo,
                 contentDescription = "Undo",
                 tint = if (canUndo) TextPrimary else TextMuted,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
-        IconButton(onClick = onRedo, enabled = canRedo) {
+        Box(
+            modifier = Modifier
+                .size(width = 26.dp, height = 24.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(enabled = canRedo, onClick = onRedo),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Redo,
                 contentDescription = "Redo",
                 tint = if (canRedo) TextPrimary else TextMuted,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
         VerticalDivider(
-            modifier = Modifier.padding(vertical = 10.dp),
+            modifier = Modifier.padding(vertical = 6.dp),
             color = OneDarkPalette.Border,
         )
         symbols.forEach { sym ->
             Box(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .height(22.dp)
+                    .clip(RoundedCornerShape(5.dp))
                     .background(OneDarkPalette.ActiveLineBg)
-                    .border(1.dp, OneDarkPalette.Border.copy(alpha = 0.7f), RoundedCornerShape(7.dp))
+                    .border(0.75.dp, OneDarkPalette.Border.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
                     .clickable { onInsertSymbol(sym) }
                     .testTag("sym_$sym")
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = sym,
                     style = TextStyle(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (sym == "Tab") ElectricSky else OneDarkPalette.Foreground,
                     ),
