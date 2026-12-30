@@ -1,0 +1,45 @@
+<resources>
+    <string name="app_name">DevDesk</string>
+    <string name="taskbar_applications">Apps</string>
+    <string name="search_apps_placeholder">Search tools and Android apps…</string>
+    <string name="workspace_label">WS</string>
+    <string name="ws_code">Code</string>
+    <string name="ws_browser">Browser</string>
+    <string name="ws_terminal">Terminal</string>
+
+    <string name="app_browser">Multi-Tab Browser</string>
+    <string name="app_browser_short">Browser</string>
+    <string name="app_editor">Code Editor</string>
+    <string name="app_editor_short">Code Editor</string>
+    <string name="app_terminal">Linux Terminal</string>
+    <string name="app_terminal_short">Terminal</string>
+    <string name="app_files">File Manager</string>
+    <string name="app_files_short">File Manager</string>
+    <string name="app_installed">Installed Apps</string>
+    <string name="app_installed_short">Apps</string>
+    <string name="app_settings">Desktop Settings</string>
+    <string name="app_settings_short">Settings</string>
+
+    <string name="menu_new_folder">New Folder</string>
+    <string name="menu_new_file">New File</string>
+    <string name="menu_open_terminal">Open Terminal</string>
+    <string name="menu_wallpaper">Change Wallpaper</string>
+    <string name="menu_app_drawer">App Drawer</string>
+    <string name="menu_default_launcher">Default Launcher</string>
+    <string name="menu_open">Open</string>
+    <string name="menu_unpin">Remove Shortcut</string>
+
+    <string name="cd_applications_menu">Open Applications Menu</string>
+    <string name="cd_window_minimize">Minimize window</string>
+    <string name="cd_window_split_left">Snap window left</string>
+    <string name="cd_window_split_right">Snap window right</string>
+    <string name="cd_window_maximize">Maximize or restore window</string>
+    <string name="cd_window_close">Close window</string>
+    <string name="cd_window_resize">Resize window</string>
+    <string name="cd_system_tray">Open system tray status</string>
+    <string name="cd_pin_to_desktop">Pin or unpin shortcut on desktop</string>
+    <string name="cd_clear_search">Clear search query</string>
+    <string name="cd_wallpaper">Desktop wallpaper</string>
+    <string name="cd_toggle_orientation_portrait">Switch to Portrait Mode</string>
+    <string name="cd_toggle_orientation_landscape">Switch to Desktop Landscape Mode</string>
+</resources>

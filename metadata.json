@@ -1,0 +1,6 @@
+{
+  "name": "DevDesk",
+  "description": "Developer-focused Linux desktop environment and home launcher for Android",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
