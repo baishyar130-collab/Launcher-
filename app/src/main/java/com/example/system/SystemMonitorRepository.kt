@@ -184,6 +184,7 @@ class SystemMonitorRepository(private val context: Context) {
         appLabel: String? = null,
         useFreeform: Boolean = true,
         useLandscapeLock: Boolean = true,
+        reorderToFront: Boolean = false,
     ): ExternalLaunchOutcome {
         val launchIntent = runCatching {
             context.packageManager.getLaunchIntentForPackage(packageName)
@@ -199,6 +200,12 @@ class SystemMonitorRepository(private val context: Context) {
             false
         }
 
+        val baseTaskFlags = if (reorderToFront) {
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        } else {
+            Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+
         if (useFreeform) {
             val (screenWidth, screenHeight) = getLandscapeScreenPixelSize()
             val left = 100.coerceAtMost((screenWidth / 6).coerceAtLeast(0))
@@ -208,7 +215,7 @@ class SystemMonitorRepository(private val context: Context) {
             val bounds = Rect(left, top, right, bottom)
 
             val freeformIntent = Intent(launchIntent).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                addFlags(baseTaskFlags or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
             }
             val options = ActivityOptions.makeBasic().apply {
                 setLaunchBounds(bounds)
@@ -228,7 +235,7 @@ class SystemMonitorRepository(private val context: Context) {
         }
 
         val fallbackLaunched = runCatching {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launchIntent.addFlags(baseTaskFlags)
             context.startActivity(launchIntent)
             true
         }.getOrDefault(false)

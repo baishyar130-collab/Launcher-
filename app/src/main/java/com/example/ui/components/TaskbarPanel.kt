@@ -1,8 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -15,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -40,9 +45,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AppId
 import com.example.model.DesktopWindow
 import com.example.model.InstalledAppInfo
 import com.example.model.SystemStatus
@@ -66,6 +73,7 @@ fun TaskbarPanel(
     windows: List<DesktopWindow>,
     activeWindowId: String?,
     pinnedTaskbarApps: List<InstalledAppInfo> = emptyList(),
+    recentExternalApps: List<InstalledAppInfo> = emptyList(),
     systemStatus: SystemStatus,
     isStartMenuOpen: Boolean,
     isSystemTrayOpen: Boolean,
@@ -75,6 +83,8 @@ fun TaskbarPanel(
     onToggleStartMenu: () -> Unit,
     onSelectWorkspace: (Int) -> Unit,
     onWindowTabClick: (String) -> Unit,
+    onExternalAppClick: (String) -> Unit = {},
+    onDismissExternalApp: (String) -> Unit = {},
     onLaunchPinnedApp: (String) -> Unit = {},
     onUnpinTaskbarApp: (InstalledAppInfo) -> Unit = {},
     onToggleSystemTray: () -> Unit,
@@ -83,6 +93,7 @@ fun TaskbarPanel(
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val taskScrollState = rememberScrollState()
 
     Row(
         modifier = modifier
@@ -108,7 +119,7 @@ fun TaskbarPanel(
             color = SlateBorder.copy(alpha = 0.55f),
         )
 
-        // Workspaces: 1 Code, 2 Browser, 3 Terminal
+        // Workspaces: compact pills so center task strip stays spacious
         Row(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -118,16 +129,66 @@ fun TaskbarPanel(
                 SlimWorkspacePill(
                     workspace = ws,
                     isActive = isCurrent,
-                    compact = isCompactWidth,
+                    compact = true,
                     accent = accent,
                     onClick = { onSelectWorkspace(ws.id) },
                 )
             }
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        VerticalDivider(
+            modifier = Modifier
+                .height(16.dp)
+                .padding(horizontal = 5.dp),
+            color = SlateBorder.copy(alpha = 0.55f),
+        )
 
-        // Right: Clear Keyboard Toggle ("Custom Keyboard" on wide, icon on compact)
+        // Center: Windows-style Running Apps Taskbar Strip (active, minimized, & external Android apps)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(taskScrollState)
+                .testTag("taskbar_running_strip"),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            windows.forEach { window ->
+                val isActive = window.id == activeWindowId &&
+                    !window.isMinimized &&
+                    window.workspaceId == activeWorkspaceId
+                val isBackground = window.isMinimized || window.workspaceId != activeWorkspaceId
+                RunningWindowTaskPill(
+                    window = window,
+                    isActive = isActive,
+                    isBackground = isBackground,
+                    compact = isCompactWidth,
+                    accent = accent,
+                    onClick = { onWindowTabClick(window.id) },
+                )
+            }
+
+            if (windows.isNotEmpty() && recentExternalApps.isNotEmpty()) {
+                VerticalDivider(
+                    modifier = Modifier
+                        .height(14.dp)
+                        .padding(horizontal = 2.dp),
+                    color = SlateBorder.copy(alpha = 0.45f),
+                )
+            }
+
+            recentExternalApps.forEach { app ->
+                RunningExternalAppTaskPill(
+                    app = app,
+                    compact = isCompactWidth,
+                    onClick = { onExternalAppClick(app.packageName) },
+                    onLongClick = { onDismissExternalApp(app.packageName) },
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(4.dp))
+
+        // Right: Clear Keyboard Toggle ("Keyboard" on wide, icon on compact)
         SlimKeyboardButton(
             isOpen = isKeyboardOpen,
             compact = isCompactWidth,
@@ -173,6 +234,174 @@ fun TaskbarPanel(
             isOpen = isSystemTrayOpen,
             accent = accent,
             onClick = onToggleSystemTray,
+        )
+    }
+}
+
+private fun shortWindowTaskLabel(window: DesktopWindow): String {
+    if (window.webAppTabId != null) {
+        return window.title
+            .substringBefore(" ·")
+            .substringBefore(" —")
+            .trim()
+            .ifEmpty { "Web" }
+    }
+    return when (window.appId) {
+        AppId.CODE_EDITOR -> "Code"
+        AppId.BROWSER -> "Browser"
+        AppId.TERMINAL -> "Terminal"
+        AppId.FILE_MANAGER -> "Files"
+        AppId.INSTALLED_APPS -> "Apps"
+        AppId.SETTINGS -> "Settings"
+    }
+}
+
+@Composable
+private fun RunningWindowTaskPill(
+    window: DesktopWindow,
+    isActive: Boolean,
+    isBackground: Boolean,
+    compact: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val label = remember(window.appId, window.title, window.webAppTabId) {
+        shortWindowTaskLabel(window)
+    }
+    val statusText = when {
+        isActive -> "active"
+        window.isMinimized -> "minimized"
+        else -> "running in background"
+    }
+    val bgColor = when {
+        isActive -> accent.copy(alpha = 0.24f)
+        isBackground -> SlateSurface.copy(alpha = 0.34f)
+        else -> SlateSurface.copy(alpha = 0.58f)
+    }
+    val borderColor = when {
+        isActive -> accent.copy(alpha = 0.72f)
+        isBackground -> SlateBorder.copy(alpha = 0.26f)
+        else -> SlateBorder.copy(alpha = 0.48f)
+    }
+
+    Box(
+        modifier = Modifier
+            .height(25.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor)
+            .border(width = 0.75.dp, color = borderColor, shape = RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "$label window, $statusText" }
+            .testTag("taskbar_window_${window.appId.name.lowercase()}_${window.id.takeLast(6)}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 7.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            BuiltInAppIconBadge(
+                appId = window.appId,
+                size = 14.dp,
+            )
+            if (!compact) {
+                Text(
+                    text = label,
+                    fontSize = 10.5.sp,
+                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                    color = when {
+                        isActive -> TextPrimary
+                        isBackground -> TextMuted
+                        else -> TextSecondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // Bottom indicator: glowing accent bar when active, subtle active dot when running in background
+        if (isActive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 1.5.dp)
+                    .size(width = if (isBackground) 4.dp else 8.dp, height = 2.5.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isBackground) TerminalEmerald.copy(alpha = 0.75f)
+                        else accent.copy(alpha = 0.55f),
+                    ),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RunningExternalAppTaskPill(
+    app: InstalledAppInfo,
+    compact: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .height(25.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(SlateSurface.copy(alpha = 0.36f))
+            .border(
+                width = 0.75.dp,
+                color = SlateBorder.copy(alpha = 0.30f),
+                shape = RoundedCornerShape(6.dp),
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .semantics { contentDescription = "Switch to ${app.label} running in background" }
+            .testTag("taskbar_ext_${app.packageName}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 7.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            AndroidAppIconView(
+                drawable = app.icon,
+                contentDescription = null,
+                size = 14.dp,
+            )
+            if (!compact) {
+                Text(
+                    text = app.label.take(12),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        // Subtle active dot showing this external Android app is running in the background
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 1.5.dp)
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(UbuntuAmber.copy(alpha = 0.85f)),
         )
     }
 }

@@ -55,6 +55,7 @@ data class DesktopUiState(
     val isDefaultHome: Boolean = false,
     val defaultHomePackage: String = "System Launcher",
     val pinnedTaskbarPackages: Set<String> = emptySet(),
+    val recentExternalPackages: List<String> = emptyList(),
     val isStartMenuOpen: Boolean = false,
     val isSystemTrayOpen: Boolean = false,
     val startMenuSearch: String = "",
@@ -424,6 +425,7 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         packageName: String,
         modeOverride: AppLaunchMode? = null,
         labelHint: String? = null,
+        reorderToFront: Boolean = false,
     ) {
         val state = _uiState.value
         val appInfo = state.installedApps.firstOrNull { it.packageName == packageName }
@@ -442,36 +444,90 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         // Tier 1 & Tier 2: Freeform bounds launch + optional global landscape lock overlay
         val useFreeform = effectiveMode != AppLaunchMode.LANDSCAPE_LOCK
         val useLandscapeLock = effectiveMode == AppLaunchMode.LANDSCAPE_LOCK || state.landscapeLockOnLaunch
+        val shouldReorder = reorderToFront || state.recentExternalPackages.contains(packageName)
 
         val outcome = repository.launchAndroidApp(
             packageName = packageName,
             appLabel = resolvedLabel,
             useFreeform = useFreeform,
             useLandscapeLock = useLandscapeLock,
+            reorderToFront = shouldReorder,
         )
         val toast = when (outcome) {
             SystemMonitorRepository.ExternalLaunchOutcome.FAILED ->
                 "Unable to launch package: $packageName"
             SystemMonitorRepository.ExternalLaunchOutcome.FREEFORM_AND_LOCK ->
-                "Launched $resolvedLabel in Freeform + Landscape Lock"
+                if (shouldReorder) "Resumed $resolvedLabel in Freeform + Landscape Lock"
+                else "Launched $resolvedLabel in Freeform + Landscape Lock"
             SystemMonitorRepository.ExternalLaunchOutcome.FREEFORM_ONLY ->
                 if (state.systemStatus.isFreeformEnabled) {
-                    "Launched $resolvedLabel in Freeform window"
+                    if (shouldReorder) "Resumed $resolvedLabel in Freeform window"
+                    else "Launched $resolvedLabel in Freeform window"
                 } else {
                     "Enable Freeform in Settings → Display for floating windows"
                 }
             SystemMonitorRepository.ExternalLaunchOutcome.LANDSCAPE_LOCK_ONLY ->
-                "Launched $resolvedLabel with Landscape Lock pill"
+                if (shouldReorder) "Resumed $resolvedLabel with Landscape Lock pill"
+                else "Launched $resolvedLabel with Landscape Lock pill"
             SystemMonitorRepository.ExternalLaunchOutcome.STANDARD ->
                 if (!state.systemStatus.hasOverlayPermission) {
                     "Grant Overlay Permission in Settings to lock landscape"
                 } else null
         }
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            val updatedRecents = if (outcome != SystemMonitorRepository.ExternalLaunchOutcome.FAILED) {
+                if (current.recentExternalPackages.contains(packageName)) {
+                    current.recentExternalPackages
+                } else {
+                    (current.recentExternalPackages + packageName).takeLast(8)
+                }
+            } else {
+                current.recentExternalPackages
+            }
+            current.copy(
                 isStartMenuOpen = false,
+                recentExternalPackages = updatedRecents,
                 systemStatus = repository.readSystemStatus(),
                 statusToast = toast,
+            )
+        }
+    }
+
+    fun switchToExternalApp(packageName: String) {
+        val state = _uiState.value
+        val appInfo = state.installedApps.firstOrNull { it.packageName == packageName }
+        val resolvedLabel = appInfo?.label ?: packageName
+        val useFreeform = state.appLaunchMode != AppLaunchMode.LANDSCAPE_LOCK
+        val useLandscapeLock = state.appLaunchMode == AppLaunchMode.LANDSCAPE_LOCK || state.landscapeLockOnLaunch
+
+        val outcome = repository.launchAndroidApp(
+            packageName = packageName,
+            appLabel = resolvedLabel,
+            useFreeform = useFreeform,
+            useLandscapeLock = useLandscapeLock,
+            reorderToFront = true,
+        )
+        _uiState.update { current ->
+            current.copy(
+                isStartMenuOpen = false,
+                isSystemTrayOpen = false,
+                contextMenu = ContextMenuState(),
+                systemStatus = repository.readSystemStatus(),
+                statusToast = if (outcome == SystemMonitorRepository.ExternalLaunchOutcome.FAILED) {
+                    "Unable to resume $resolvedLabel"
+                } else {
+                    "Switched to $resolvedLabel"
+                },
+            )
+        }
+    }
+
+    fun removeRecentExternalApp(packageName: String) {
+        _uiState.update { state ->
+            val label = state.installedApps.firstOrNull { it.packageName == packageName }?.label ?: packageName
+            state.copy(
+                recentExternalPackages = state.recentExternalPackages.filterNot { it == packageName },
+                statusToast = "Removed $label from taskbar",
             )
         }
     }

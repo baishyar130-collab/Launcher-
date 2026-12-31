@@ -33,14 +33,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +69,7 @@ import com.example.ui.theme.TextSecondary
 fun DesktopWindowFrame(
     window: DesktopWindow,
     isFocused: Boolean,
+    isVisible: Boolean = true,
     isZenMode: Boolean = false,
     isBorderless: Boolean = false,
     onFocus: () -> Unit,
@@ -85,31 +89,50 @@ fun DesktopWindowFrame(
     val borderColor = if (isFocused) accent.copy(alpha = 0.52f) else SlateBorder.copy(alpha = 0.7f)
     val chromeColor = if (isFocused) SlateChrome else SlateChromeUnfocused
 
-    val xPx = if (isZenMode) 0 else with(density) { window.xDp.dp.roundToPx() }
-    val yPx = if (isZenMode) 0 else with(density) { window.yDp.dp.roundToPx() }
+    val xPx = when {
+        !isVisible -> -10_000
+        isZenMode -> 0
+        else -> with(density) { window.xDp.dp.roundToPx() }
+    }
+    val yPx = when {
+        !isVisible -> -10_000
+        isZenMode -> 0
+        else -> with(density) { window.yDp.dp.roundToPx() }
+    }
 
     Surface(
         modifier = Modifier
-            .zIndex(window.zIndex.toFloat())
+            .zIndex(if (isVisible) window.zIndex.toFloat() else -100f)
             .then(
                 if (isZenMode) {
-                    Modifier.fillMaxSize()
+                    Modifier
+                        .offset { IntOffset(if (isVisible) 0 else -10_000, if (isVisible) 0 else -10_000) }
+                        .fillMaxSize()
                 } else {
                     Modifier
                         .offset { IntOffset(xPx, yPx) }
                         .size(width = window.widthDp.dp, height = window.heightDp.dp)
                 },
             )
-            .pointerInput(window.id) {
-                detectTapGestures(onPress = {
-                    onFocus()
-                    tryAwaitRelease()
-                })
-            }
-            .testTag("window_${window.appId.name.lowercase()}"),
+            .graphicsLayer { alpha = if (isVisible) 1f else 0f }
+            .focusProperties { canFocus = isVisible }
+            .then(
+                if (isVisible) {
+                    Modifier
+                        .pointerInput(window.id) {
+                            detectTapGestures(onPress = {
+                                onFocus()
+                                tryAwaitRelease()
+                            })
+                        }
+                        .testTag("window_${window.appId.name.lowercase()}")
+                } else {
+                    Modifier.clearAndSetSemantics {}
+                },
+            ),
         shape = RoundedCornerShape(cornerRadius),
         color = SlatePanel.copy(alpha = 0.97f),
-        shadowElevation = if (isZenMode) 0.dp else if (isFocused) 14.dp else 6.dp,
+        shadowElevation = if (!isVisible || isZenMode) 0.dp else if (isFocused) 14.dp else 6.dp,
         border = if (isZenMode) null else BorderStroke(if (isFocused) 1.dp else 0.75.dp, borderColor),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -203,8 +226,8 @@ fun DesktopWindowFrame(
                 }
             }
 
-            // Bottom-Right subtle drag-to-resize grip (floating windows only)
-            if (!isZenMode && window.snapMode != WindowSnapMode.MAXIMIZED) {
+            // Bottom-Right subtle drag-to-resize grip (floating visible windows only)
+            if (isVisible && !isZenMode && window.snapMode != WindowSnapMode.MAXIMIZED) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

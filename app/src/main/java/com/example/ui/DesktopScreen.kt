@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -186,6 +187,9 @@ fun DesktopScreen(
     }
     val pinnedTaskbarApps = remember(state.pinnedTaskbarPackages, installedByPkg) {
         state.pinnedTaskbarPackages.mapNotNull { installedByPkg[it] }
+    }
+    val recentExternalApps = remember(state.recentExternalPackages, installedByPkg) {
+        state.recentExternalPackages.mapNotNull { installedByPkg[it] }
     }
 
     val visibleWindows = remember(state.windows, state.activeWorkspaceId) {
@@ -349,25 +353,25 @@ fun DesktopScreen(
                     )
                 }
 
-                // Floating & Split-Screen Window Manager stack
-                val windowsToRender = if (isZenMode && activeWindow != null) {
-                    listOf(activeWindow)
-                } else {
-                    visibleWindows
-                }
-                windowsToRender.forEach { window ->
-                    val isWindowZen = isZenMode && window.id == activeWindowId
-                    DesktopWindowFrame(
-                        window = window,
-                        isFocused = window.id == activeWindowId,
-                        isZenMode = isWindowZen,
-                        isBorderless = window.isBorderless,
-                        onFocus = { viewModel.focusWindow(window.id) },
-                        onMinimize = { viewModel.minimizeWindow(window.id) },
-                        onSnapLeft = { viewModel.snapWindow(window.id, WindowSnapMode.SPLIT_LEFT) },
-                        onSnapRight = { viewModel.snapWindow(window.id, WindowSnapMode.SPLIT_RIGHT) },
-                        onToggleMaximize = { viewModel.toggleMaximizeWindow(window.id) },
-                        onToggleZen = { isZenMode = !isZenMode },
+                // Persistent Window Manager stack — ALL open windows remain mounted in memory
+                state.windows.forEach { window ->
+                    key(window.id) {
+                        val isWindowVisible = !window.isMinimized &&
+                            window.workspaceId == state.activeWorkspaceId &&
+                            (!isZenMode || window.id == activeWindowId)
+                        val isWindowZen = isZenMode && window.id == activeWindowId
+                        DesktopWindowFrame(
+                            window = window,
+                            isFocused = window.id == activeWindowId && isWindowVisible,
+                            isVisible = isWindowVisible,
+                            isZenMode = isWindowZen,
+                            isBorderless = window.isBorderless,
+                            onFocus = { viewModel.focusWindow(window.id) },
+                            onMinimize = { viewModel.minimizeWindow(window.id) },
+                            onSnapLeft = { viewModel.snapWindow(window.id, WindowSnapMode.SPLIT_LEFT) },
+                            onSnapRight = { viewModel.snapWindow(window.id, WindowSnapMode.SPLIT_RIGHT) },
+                            onToggleMaximize = { viewModel.toggleMaximizeWindow(window.id) },
+                            onToggleZen = { isZenMode = !isZenMode },
                         onClose = {
                             if (isWindowZen) isZenMode = false
                             window.webAppTabId?.let { browserState.closeTab(it) }
@@ -502,6 +506,7 @@ fun DesktopScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
 
@@ -743,6 +748,7 @@ fun DesktopScreen(
                     windows = state.windows,
                     activeWindowId = activeWindowId,
                     pinnedTaskbarApps = pinnedTaskbarApps,
+                    recentExternalApps = recentExternalApps,
                     systemStatus = state.systemStatus,
                     isStartMenuOpen = state.isStartMenuOpen,
                     isSystemTrayOpen = state.isSystemTrayOpen,
@@ -752,6 +758,8 @@ fun DesktopScreen(
                     onToggleStartMenu = { viewModel.toggleStartMenu() },
                     onSelectWorkspace = { viewModel.selectWorkspace(it) },
                     onWindowTabClick = { viewModel.toggleTaskbarWindow(it) },
+                    onExternalAppClick = { viewModel.switchToExternalApp(it) },
+                    onDismissExternalApp = { viewModel.removeRecentExternalApp(it) },
                     onLaunchPinnedApp = { viewModel.launchAndroidApp(it) },
                     onUnpinTaskbarApp = { viewModel.togglePinTaskbarApp(it) },
                     onToggleSystemTray = { viewModel.toggleSystemTray() },
