@@ -76,3 +76,34 @@ fun resolveSmartUrl(rawInput: String): String {
     val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.toString())
     return "https://www.google.com/search?q=$encoded"
 }
+
+/**
+ * Removes Android WebView marker tokens (`; wv` and `Version/X.X`) so Google OAuth
+ * does not reject requests with `403: disallowed_useragent`.
+ */
+fun sanitizeWebViewUserAgent(rawUa: String): String {
+    return rawUa
+        .replace("; wv", "", ignoreCase = true)
+        .replace(Regex("\\bwv\\b\\s*"), "")
+        .replace(Regex("\\bVersion/\\d+(?:\\.\\d+)*\\s*"), "")
+        .replace(Regex("\\s{2,}"), " ")
+        .trim()
+}
+
+fun isGoogleDomainUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val lower = url.lowercase()
+    return lower.contains("google.com") ||
+        lower.contains("googleapis.com") ||
+        lower.contains("googleusercontent.com")
+}
+
+fun isGoogleAuthUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val lower = url.lowercase()
+    return lower.contains("accounts.google.com") ||
+        lower.contains("disallowed_useragent") ||
+        lower.contains("/servicelogin") ||
+        lower.contains("/o/oauth2") ||
+        (lower.contains("google.com") && lower.contains("/signin"))
+}

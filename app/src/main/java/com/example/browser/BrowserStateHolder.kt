@@ -2,7 +2,11 @@ package com.example.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -12,6 +16,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +54,7 @@ class BrowserStateHolder(private val context: Context) {
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     private var defaultMobileUserAgent: String? = null
+    private val openerTabMap = mutableMapOf<String, String>()
 
     init {
         // Defer WebView instantiation until the Browser window is actually opened
@@ -134,12 +141,18 @@ class BrowserStateHolder(private val context: Context) {
         }
         tabs.removeAt(idx)
         consoleLogs.removeAll { it.tabId == tabId }
+        val parentTabId = openerTabMap.remove(tabId)
+        openerTabMap.entries.removeAll { it.value == tabId }
 
         if (tabs.isEmpty()) {
             createTab(initialUrl = HOME_URL, select = true)
         } else if (activeTabId == tabId) {
-            val nextIdx = (idx - 1).coerceAtLeast(0).coerceAtMost(tabs.lastIndex)
-            activeTabId = tabs[nextIdx].id
+            if (parentTabId != null && tabs.any { it.id == parentTabId }) {
+                activeTabId = parentTabId
+            } else {
+                val nextIdx = (idx - 1).coerceAtLeast(0).coerceAtMost(tabs.lastIndex)
+                activeTabId = tabs[nextIdx].id
+            }
         }
     }
 
@@ -249,9 +262,40 @@ class BrowserStateHolder(private val context: Context) {
         consoleLogs.removeAll { it.tabId == id }
     }
 
+    fun openInChromeCustomTab(url: String) {
+        val targetUrl = resolveSmartUrl(url)
+        val uri = runCatching { Uri.parse(targetUrl) }.getOrNull() ?: return
+        val launched = runCatching {
+            val darkColors = CustomTabColorSchemeParams.Builder()
+                .setToolbarColor(Color.parseColor("#0F172A"))
+                .setNavigationBarColor(Color.parseColor("#0B1120"))
+                .build()
+            val customTabsIntent = CustomTabsIntent.Builder()
+                .setDefaultColorSchemeParams(darkColors)
+                .setShowTitle(true)
+                .setShareState(CustomTabsIntent.SHARE_STATE_ON)
+                .build()
+            customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            customTabsIntent.launchUrl(context, uri)
+            true
+        }.getOrDefault(false)
+
+        if (!launched) {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, uri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }
+        }
+    }
+
     fun releaseAll() {
+        runCatching { CookieManager.getInstance().flush() }
         webViewPool.values.forEach { destroyWebViewSafely(it) }
         webViewPool.clear()
+        openerTabMap.clear()
         tabs.clear()
         consoleLogs.clear()
     }
@@ -297,7 +341,7 @@ class BrowserStateHolder(private val context: Context) {
             visibility = if (tabId == activeTabId) View.VISIBLE else View.GONE
 
             if (defaultMobileUserAgent == null) {
-                defaultMobileUserAgent = settings.userAgentString
+                defaultMobileUserAgent = sanitizeWebViewUserAgent(settings.userAgentString)
             }
 
             settings.apply {
@@ -305,8 +349,8 @@ class BrowserStateHolder(private val context: Context) {
                 domStorageEnabled = true
                 @Suppress("DEPRECATION")
                 databaseEnabled = true
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
+                javaScriptCanOpenWindowsAutomatically = true
+                setSupportMultipleWindows(true)
                 setSupportZoom(true)
                 builtInZoomControls = true
                 displayZoomControls = false
@@ -326,6 +370,7 @@ class BrowserStateHolder(private val context: Context) {
                 val cm = CookieManager.getInstance()
                 cm.setAcceptCookie(true)
                 cm.setAcceptThirdPartyCookies(this, true)
+                cm.flush()
             }
 
             webViewClient = object : WebViewClient() {
@@ -351,6 +396,7 @@ class BrowserStateHolder(private val context: Context) {
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    runCatching { CookieManager.getInstance().flush() }
                     updateTab(tabId) {
                         it.copy(
                             url = url ?: it.url,
@@ -382,6 +428,38 @@ class BrowserStateHolder(private val context: Context) {
                     }
                 }
 
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?,
+                ): Boolean {
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val openerDesktop = tabs.firstOrNull { it.id == tabId }?.isDesktopMode ?: true
+                    val popupTabId = "tab_${UUID.randomUUID().toString().take(8)}"
+                    val popupTab = BrowserTab(
+                        id = popupTabId,
+                        title = "Sign In…",
+                        url = HOME_URL,
+                        isLoading = true,
+                        isDesktopMode = openerDesktop,
+                    )
+                    tabs.add(popupTab)
+                    openerTabMap[popupTabId] = tabId
+                    val popupWebView = createConfiguredWebView(popupTabId, desktopMode = openerDesktop)
+                    webViewPool[popupTabId] = popupWebView
+                    activeTabId = popupTabId
+                    transport.webView = popupWebView
+                    resultMsg.sendToTarget()
+                    return true
+                }
+
+                override fun onCloseWindow(window: WebView?) {
+                    val targetId = webViewPool.entries.firstOrNull { it.value === window }?.key ?: return
+                    runCatching { CookieManager.getInstance().flush() }
+                    closeTab(targetId)
+                }
+
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                     if (consoleMessage != null) {
                         val level = when (consoleMessage.messageLevel()) {
@@ -411,7 +489,8 @@ class BrowserStateHolder(private val context: Context) {
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
         } else {
-            defaultMobileUserAgent?.let { settings.userAgentString = it }
+            val cleaned = defaultMobileUserAgent ?: sanitizeWebViewUserAgent(settings.userAgentString)
+            settings.userAgentString = cleaned
             settings.useWideViewPort = false
             settings.loadWithOverviewMode = false
         }

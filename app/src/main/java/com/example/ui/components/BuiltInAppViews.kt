@@ -64,6 +64,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -77,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -653,19 +656,29 @@ fun InstalledAppsAppView(
     apps: List<InstalledAppInfo>,
     pinnedPackages: Set<String>,
     pinnedTaskbarPackages: Set<String> = emptySet(),
+    desktopModePackages: Set<String> = emptySet(),
     onLaunchApp: (String) -> Unit,
     onLaunchAppWithMode: (String, AppLaunchMode, String?) -> Unit = { pkg, _, _ -> onLaunchApp(pkg) },
     onOpenDesktopWebApp: (DesktopWebAppSpec) -> Unit = {},
+    onToggleDesktopMode: (String) -> Unit = {},
     onTogglePin: (InstalledAppInfo) -> Unit,
     onTogglePinTaskbar: (InstalledAppInfo) -> Unit = {},
     onRefresh: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    val filtered = remember(apps, query) {
+    var showDesktopAllowedOnly by remember { mutableStateOf(false) }
+    val filtered = remember(apps, query, showDesktopAllowedOnly, desktopModePackages) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) apps else apps.filter {
-            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        apps.filter { app ->
+            val modeMatch = !showDesktopAllowedOnly || desktopModePackages.contains(app.packageName)
+            val queryMatch = q.isEmpty() ||
+                app.label.lowercase().contains(q) ||
+                app.packageName.lowercase().contains(q)
+            modeMatch && queryMatch
         }
+    }
+    val allowedCount = remember(apps, desktopModePackages) {
+        apps.count { desktopModePackages.contains(it.packageName) }
     }
 
     Column(
@@ -706,14 +719,62 @@ fun InstalledAppsAppView(
         }
 
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Tap to launch · Long-press any app to pin to Desktop or Taskbar",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-        )
-        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                ("All Apps (${apps.size})" to false),
+                ("Desktop Allowed ($allowedCount)" to true),
+            ).forEach { (label, onlyAllowed) ->
+                val selected = showDesktopAllowedOnly == onlyAllowed
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) ElectricSky.copy(alpha = 0.2f) else SlateSurface)
+                        .border(
+                            1.dp,
+                            if (selected) ElectricSky.copy(alpha = 0.7f) else SlateBorder.copy(alpha = 0.6f),
+                            RoundedCornerShape(8.dp),
+                        )
+                        .clickable { showDesktopAllowedOnly = onlyAllowed }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) ElectricSky else TextSecondary,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = "DESKTOP MODE",
+                style = MaterialTheme.typography.labelSmall,
+                color = TerminalEmerald.copy(alpha = 0.85f),
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
 
+        if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (showDesktopAllowedOnly) {
+                        "No apps have Desktop Mode enabled yet. Switch to 'All Apps' and toggle Desktop Mode ON."
+                    } else {
+                        "No matching installed apps found."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+            }
+        } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -721,6 +782,7 @@ fun InstalledAppsAppView(
             items(filtered, key = { it.packageName }) { app ->
                 val pinnedDesktop = pinnedPackages.contains(app.packageName)
                 val pinnedTaskbar = pinnedTaskbarPackages.contains(app.packageName)
+                val isDesktopAllowed = desktopModePackages.contains(app.packageName)
                 val webMatch = remember(app.packageName, app.label) {
                     DesktopWebAppCatalog.match(app.packageName, app.label)
                 }
@@ -774,14 +836,26 @@ fun InstalledAppsAppView(
                             }
                             Text(
                                 text = buildString {
-                                    append(app.packageName)
+                                    append(if (isDesktopAllowed) "Desktop Mode ON" else "Standard Full-Screen")
                                     if (pinnedTaskbar) append(" · Taskbar")
                                 },
-                                style = monoStyle(if (pinnedTaskbar) ElectricSky else TextMuted, FontWeight.Normal, 10f),
+                                style = monoStyle(if (isDesktopAllowed) TerminalEmerald else TextMuted, FontWeight.Normal, 10f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Switch(
+                            checked = isDesktopAllowed,
+                            onCheckedChange = { onToggleDesktopMode(app.packageName) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = SlateCanvas,
+                                checkedTrackColor = TerminalEmerald,
+                                uncheckedThumbColor = TextSecondary,
+                                uncheckedTrackColor = SlateSurface,
+                                uncheckedBorderColor = SlateBorder,
+                            ),
+                            modifier = Modifier.scale(0.78f),
+                        )
                         IconButton(onClick = { onTogglePin(app) }) {
                             Icon(
                                 imageVector = Icons.Rounded.PushPin,
@@ -855,6 +929,7 @@ fun InstalledAppsAppView(
                     }
                 }
             }
+        }
         }
     }
 }

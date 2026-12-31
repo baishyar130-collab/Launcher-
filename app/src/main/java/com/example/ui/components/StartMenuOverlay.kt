@@ -51,7 +51,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.scale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +96,7 @@ fun StartMenuOverlay(
     installedApps: List<InstalledAppInfo>,
     pinnedPackages: Set<String>,
     pinnedTaskbarPackages: Set<String> = emptySet(),
+    desktopModePackages: Set<String> = emptySet(),
     isLoadingApps: Boolean,
     maxHeightDp: Float,
     isCompactWidth: Boolean = false,
@@ -102,6 +106,7 @@ fun StartMenuOverlay(
     onLaunchAndroidApp: (String) -> Unit,
     onLaunchAndroidAppWithMode: (String, AppLaunchMode, String?) -> Unit = { pkg, _, _ -> onLaunchAndroidApp(pkg) },
     onOpenDesktopWebApp: (DesktopWebAppSpec) -> Unit = {},
+    onToggleDesktopMode: (String) -> Unit = {},
     onTogglePinApp: (InstalledAppInfo) -> Unit,
     onTogglePinTaskbar: (InstalledAppInfo) -> Unit = {},
     onRefreshApps: () -> Unit,
@@ -110,7 +115,7 @@ fun StartMenuOverlay(
 ) {
     val q = searchQuery.trim().lowercase()
     val filteredBuiltIn = remember(q, selectedCategory) {
-        if (selectedCategory == AppCategory.ANDROID_APPS) {
+        if (selectedCategory == AppCategory.ANDROID_APPS || selectedCategory == AppCategory.DESKTOP_ALLOWED) {
             emptyList()
         } else {
             AppId.entries.filter { app ->
@@ -123,14 +128,17 @@ fun StartMenuOverlay(
         }
     }
 
-    val filteredAndroid = remember(q, selectedCategory, installedApps) {
+    val filteredAndroid = remember(q, selectedCategory, installedApps, desktopModePackages) {
         if (selectedCategory == AppCategory.DEV_TOOLS || selectedCategory == AppCategory.SYSTEM) {
             emptyList()
         } else {
             installedApps.filter { app ->
-                q.isEmpty() ||
+                val allowedMatch = selectedCategory != AppCategory.DESKTOP_ALLOWED ||
+                    desktopModePackages.contains(app.packageName)
+                val queryMatch = q.isEmpty() ||
                     app.label.lowercase().contains(q) ||
                     app.packageName.lowercase().contains(q)
+                allowedMatch && queryMatch
             }
         }
     }
@@ -313,7 +321,10 @@ fun StartMenuOverlay(
                     }
                 }
 
-                if (selectedCategory == AppCategory.ALL || selectedCategory == AppCategory.ANDROID_APPS) {
+                if (selectedCategory == AppCategory.ALL ||
+                    selectedCategory == AppCategory.ANDROID_APPS ||
+                    selectedCategory == AppCategory.DESKTOP_ALLOWED
+                ) {
                     item(key = "header_android") {
                         Row(
                             modifier = Modifier
@@ -323,7 +334,11 @@ fun StartMenuOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "INSTALLED ANDROID APPS (${filteredAndroid.size})",
+                                text = if (selectedCategory == AppCategory.DESKTOP_ALLOWED) {
+                                    "DESKTOP ALLOWED APPS (${filteredAndroid.size})"
+                                } else {
+                                    "INSTALLED ANDROID APPS (${filteredAndroid.size})"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextMuted,
                             )
@@ -333,6 +348,12 @@ fun StartMenuOverlay(
                                     strokeWidth = 2.dp,
                                     color = ElectricSky,
                                 )
+                            } else {
+                                Text(
+                                    text = "DESKTOP MODE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TerminalEmerald.copy(alpha = 0.85f),
+                                )
                             }
                         }
                     }
@@ -340,7 +361,12 @@ fun StartMenuOverlay(
                     if (!isLoadingApps && filteredAndroid.isEmpty()) {
                         item(key = "empty_android") {
                             Text(
-                                text = if (q.isNotEmpty()) "No matching Android apps found." else "No external launchable apps reported by PackageManager.",
+                                text = when {
+                                    q.isNotEmpty() -> "No matching Android apps found."
+                                    selectedCategory == AppCategory.DESKTOP_ALLOWED ->
+                                        "No apps enabled yet. Toggle Desktop Mode ON for any app to open it in a landscape freeform window."
+                                    else -> "No external launchable apps reported by PackageManager."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextMuted,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
@@ -351,9 +377,11 @@ fun StartMenuOverlay(
                             val webMatch = remember(app.packageName, app.label) {
                                 DesktopWebAppCatalog.match(app.packageName, app.label)
                             }
+                            val isDesktopAllowed = desktopModePackages.contains(app.packageName)
                             AndroidAppRow(
                                 app = app,
                                 webAppMatch = webMatch,
+                                isDesktopModeAllowed = isDesktopAllowed,
                                 isPinnedDesktop = pinnedPackages.contains(app.packageName),
                                 isPinnedTaskbar = pinnedTaskbarPackages.contains(app.packageName),
                                 onLaunch = { onLaunchAndroidApp(app.packageName) },
@@ -361,6 +389,7 @@ fun StartMenuOverlay(
                                     onLaunchAndroidAppWithMode(app.packageName, mode, app.label)
                                 },
                                 onOpenWebApp = { spec -> onOpenDesktopWebApp(spec) },
+                                onToggleDesktopMode = { onToggleDesktopMode(app.packageName) },
                                 onTogglePinDesktop = { onTogglePinApp(app) },
                                 onTogglePinTaskbar = { onTogglePinTaskbar(app) },
                             )
@@ -472,11 +501,13 @@ private fun BuiltInAppRow(
 private fun AndroidAppRow(
     app: InstalledAppInfo,
     webAppMatch: DesktopWebAppSpec?,
+    isDesktopModeAllowed: Boolean,
     isPinnedDesktop: Boolean,
     isPinnedTaskbar: Boolean,
     onLaunch: () -> Unit,
     onLaunchWithMode: (AppLaunchMode) -> Unit,
     onOpenWebApp: (DesktopWebAppSpec) -> Unit,
+    onToggleDesktopMode: () -> Unit,
     onTogglePinDesktop: () -> Unit,
     onTogglePinTaskbar: () -> Unit,
 ) {
@@ -488,7 +519,7 @@ private fun AndroidAppRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(54.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (hovered) SlateSurfaceElevated else Color.Transparent)
                 .hoverable(interaction)
@@ -496,7 +527,7 @@ private fun AndroidAppRow(
                     onClick = onLaunch,
                     onLongClick = { menuOpen = true },
                 )
-                .padding(start = 8.dp, end = 2.dp),
+                .padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AndroidAppIconView(
@@ -504,7 +535,7 @@ private fun AndroidAppRow(
                 contentDescription = app.label,
                 size = 34.dp,
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -538,13 +569,30 @@ private fun AndroidAppRow(
                     }
                 }
                 Text(
-                    text = if (isPinnedTaskbar) "${app.packageName} · Taskbar" else app.packageName,
+                    text = buildString {
+                        append(if (isDesktopModeAllowed) "Desktop Mode ON" else "Standard Full-Screen")
+                        if (isPinnedTaskbar) append(" · Taskbar")
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isPinnedTaskbar) ElectricSky else TextMuted,
+                    color = if (isDesktopModeAllowed) TerminalEmerald else TextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Switch(
+                checked = isDesktopModeAllowed,
+                onCheckedChange = { onToggleDesktopMode() },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = SlateCanvas,
+                    checkedTrackColor = TerminalEmerald,
+                    uncheckedThumbColor = TextSecondary,
+                    uncheckedTrackColor = SlateSurface,
+                    uncheckedBorderColor = SlateBorder,
+                ),
+                modifier = Modifier
+                    .scale(0.76f)
+                    .testTag("desktop_mode_switch_${app.packageName}"),
+            )
             IconButton(
                 onClick = onTogglePinDesktop,
                 modifier = Modifier.testTag("pin_${app.packageName}"),
@@ -553,7 +601,7 @@ private fun AndroidAppRow(
                     imageVector = Icons.Rounded.PushPin,
                     contentDescription = stringResource(R.string.cd_pin_to_desktop),
                     tint = if (isPinnedDesktop) ElectricSky else TextMuted,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
         }

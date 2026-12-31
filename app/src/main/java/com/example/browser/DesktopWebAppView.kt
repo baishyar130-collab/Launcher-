@@ -113,6 +113,40 @@ fun DesktopWebAppView(
             )
         }
 
+        val webAppUrl = tab?.url
+        if (webAppUrl != null && isGoogleAuthUrl(webAppUrl)) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = com.example.ui.theme.UbuntuAmber,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clickable { browserState.openInChromeCustomTab(webAppUrl) }
+                    .testTag("webapp_google_custom_tab_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInBrowser,
+                        contentDescription = null,
+                        tint = SlateCanvas,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "Sign in via Chrome Tab",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateCanvas,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
         // Ultra-compact floating pill controls (top-right corner) so ~98% of the window is desktop web UI
         Surface(
             shape = RoundedCornerShape(14.dp),

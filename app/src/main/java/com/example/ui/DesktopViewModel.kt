@@ -1,8 +1,12 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.model.AccentTheme
@@ -55,6 +59,7 @@ data class DesktopUiState(
     val isDefaultHome: Boolean = false,
     val defaultHomePackage: String = "System Launcher",
     val pinnedTaskbarPackages: Set<String> = emptySet(),
+    val desktopModePackages: Set<String> = emptySet(),
     val recentExternalPackages: List<String> = emptyList(),
     val isStartMenuOpen: Boolean = false,
     val isSystemTrayOpen: Boolean = false,
@@ -191,6 +196,7 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
             isDefaultHome = repository.isDefaultHomeLauncher(),
             defaultHomePackage = repository.getDefaultHomePackageName(),
             pinnedTaskbarPackages = prefs.getStringSet("pinned_taskbar_apps", emptySet())?.toSet() ?: emptySet(),
+            desktopModePackages = prefs.getStringSet("desktop_mode_allowed_apps", emptySet())?.toSet() ?: emptySet(),
             currentFileDirPath = repository.workspaceRootDir.absolutePath,
             fileEntries = repository.listDirectory(repository.workspaceRootDir),
         ),
@@ -199,10 +205,51 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
 
     private var nextZIndex = 10
 
+    private val packageChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            val pkg = intent.data?.schemeSpecificPart
+            val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+            if (action == Intent.ACTION_PACKAGE_REMOVED && !isReplacing && pkg != null) {
+                _uiState.update { state ->
+                    state.copy(
+                        recentExternalPackages = state.recentExternalPackages.filterNot { it == pkg },
+                    )
+                }
+            }
+            refreshInstalledApps()
+        }
+    }
+
     init {
         startTelemetryPolling()
+        registerPackageChangeReceiver()
         refreshInstalledApps()
         refreshLauncherStatus()
+    }
+
+    private fun registerPackageChangeReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                getApplication<Application>(),
+                packageChangeReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching {
+            getApplication<Application>().unregisterReceiver(packageChangeReceiver)
+        }
     }
 
     private inline fun <reified T : Enum<T>> loadEnum(raw: String?, fallback: T): T =
@@ -392,7 +439,7 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
             AppId.TERMINAL -> "dev@android-linux: ~"
             AppId.CODE_EDITOR -> "Main.kt — DevDesk Editor"
             AppId.BROWSER -> "Multi-Tab Browser"
-            AppId.FILE_MANAGER -> "~/devdesk_home"
+            AppId.FILE_MANAGER -> "~/workspace"
             AppId.INSTALLED_APPS -> "Installed Android Apps"
             AppId.SETTINGS -> "Desktop & Launcher Settings"
         }
@@ -421,6 +468,24 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun toggleAppDesktopMode(packageName: String) {
+        _uiState.update { state ->
+            val current = state.desktopModePackages
+            val turningOn = !current.contains(packageName)
+            val updated = if (turningOn) current + packageName else current - packageName
+            prefs.edit().putStringSet("desktop_mode_allowed_apps", HashSet(updated)).apply()
+            val label = state.installedApps.firstOrNull { it.packageName == packageName }?.label ?: packageName
+            state.copy(
+                desktopModePackages = updated,
+                statusToast = if (turningOn) {
+                    "$label: Desktop Mode ON (Freeform + Landscape)"
+                } else {
+                    "$label: Desktop Mode OFF (Standard Full-Screen)"
+                },
+            )
+        }
+    }
+
     fun launchAndroidApp(
         packageName: String,
         modeOverride: AppLaunchMode? = null,
@@ -430,20 +495,34 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         val appInfo = state.installedApps.firstOrNull { it.packageName == packageName }
         val resolvedLabel = labelHint ?: appInfo?.label ?: packageName
-        val effectiveMode = modeOverride ?: state.appLaunchMode
-        val webAppMatch = DesktopWebAppCatalog.match(packageName, resolvedLabel)
+        val isDesktopModeAllowed = state.desktopModePackages.contains(packageName)
 
-        // Tier 3: Smart Desktop Web-App Mode (instant desktop layout inside borderless browser window)
-        if ((effectiveMode == AppLaunchMode.WEB_APP || effectiveMode == AppLaunchMode.SMART_HYBRID) &&
-            webAppMatch != null
-        ) {
-            openDesktopWebApp(webAppMatch)
-            return
+        // Explicit long-press menu override (e.g. Web-App / Freeform / Landscape Lock)
+        if (modeOverride == AppLaunchMode.WEB_APP) {
+            val webAppMatch = DesktopWebAppCatalog.match(packageName, resolvedLabel)
+            if (webAppMatch != null) {
+                openDesktopWebApp(webAppMatch)
+                return
+            }
         }
 
-        // Tier 1 & Tier 2: Freeform bounds launch + optional global landscape lock overlay
-        val useFreeform = effectiveMode != AppLaunchMode.LANDSCAPE_LOCK
-        val useLandscapeLock = effectiveMode == AppLaunchMode.LANDSCAPE_LOCK || state.landscapeLockOnLaunch
+        // Per-App Desktop Mode Toggle:
+        // - ON (Allowed): Landscape Freeform Window + Landscape Lock Overlay + Return pill
+        // - OFF (Default): Normal full-screen Android launch (unless overridden via long-press menu)
+        val useFreeform = when (modeOverride) {
+            AppLaunchMode.FREEFORM -> true
+            AppLaunchMode.LANDSCAPE_LOCK -> false
+            AppLaunchMode.SMART_HYBRID -> true
+            AppLaunchMode.WEB_APP -> true
+            null -> isDesktopModeAllowed
+        }
+        val useLandscapeLock = when (modeOverride) {
+            AppLaunchMode.LANDSCAPE_LOCK -> true
+            AppLaunchMode.FREEFORM -> state.landscapeLockOnLaunch
+            AppLaunchMode.SMART_HYBRID -> state.landscapeLockOnLaunch
+            AppLaunchMode.WEB_APP -> true
+            null -> isDesktopModeAllowed
+        }
         val shouldReorder = reorderToFront || state.recentExternalPackages.contains(packageName)
 
         val outcome = repository.launchAndroidApp(
@@ -470,7 +549,7 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
                 if (shouldReorder) "Resumed $resolvedLabel with Landscape Lock pill"
                 else "Launched $resolvedLabel with Landscape Lock pill"
             SystemMonitorRepository.ExternalLaunchOutcome.STANDARD ->
-                if (!state.systemStatus.hasOverlayPermission) {
+                if (useLandscapeLock && !state.systemStatus.hasOverlayPermission) {
                     "Grant Overlay Permission in Settings to lock landscape"
                 } else null
         }
@@ -497,14 +576,13 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         val appInfo = state.installedApps.firstOrNull { it.packageName == packageName }
         val resolvedLabel = appInfo?.label ?: packageName
-        val useFreeform = state.appLaunchMode != AppLaunchMode.LANDSCAPE_LOCK
-        val useLandscapeLock = state.appLaunchMode == AppLaunchMode.LANDSCAPE_LOCK || state.landscapeLockOnLaunch
+        val isDesktopAllowed = state.desktopModePackages.contains(packageName)
 
         val outcome = repository.launchAndroidApp(
             packageName = packageName,
             appLabel = resolvedLabel,
-            useFreeform = useFreeform,
-            useLandscapeLock = useLandscapeLock,
+            useFreeform = isDesktopAllowed,
+            useLandscapeLock = isDesktopAllowed,
             reorderToFront = true,
         )
         _uiState.update { current ->

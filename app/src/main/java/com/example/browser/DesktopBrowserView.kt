@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -123,6 +124,7 @@ fun DesktopBrowserView(
     val keyboard = LocalFloatingKeyboard.current
     val softKeyboard = LocalSoftwareKeyboardController.current
     var showBookmarksBar by remember { mutableStateOf(false) }
+    var dismissedGoogleBarUrl by remember { mutableStateOf<String?>(null) }
     var addressValue by remember(activeTab?.id, activeTab?.url) {
         val initial = activeTab?.url.orEmpty()
         mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
@@ -464,6 +466,89 @@ fun DesktopBrowserView(
             )
         } else {
             HorizontalDivider(color = SlateBorder.copy(alpha = 0.55f))
+        }
+
+        // One-tap Chrome Custom Tab fallback banner on Google Sign-In / google.com pages
+        val activeUrl = activeTab?.url
+        val isGoogleAuth = isGoogleAuthUrl(activeUrl)
+        val showGoogleFallbackBar = !isFullscreenBarsHidden &&
+            activeUrl != null &&
+            (isGoogleAuth || isGoogleDomainUrl(activeUrl)) &&
+            (isGoogleAuth || dismissedGoogleBarUrl != activeUrl)
+        if (showGoogleFallbackBar && activeUrl != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .background(
+                        if (isGoogleAuth) UbuntuAmber.copy(alpha = 0.16f)
+                        else SlatePanel.copy(alpha = 0.94f),
+                    )
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = if (isGoogleAuth) UbuntuAmber else TerminalEmerald,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = if (isGoogleAuth) {
+                        "Google Sign-In blocked? Authenticate with your device account:"
+                    } else {
+                        "Use your saved device Google account for sign-in:"
+                    },
+                    fontSize = 10.5.sp,
+                    color = if (isGoogleAuth) TextPrimary else TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(
+                    modifier = Modifier
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isGoogleAuth) UbuntuAmber else ElectricSky)
+                        .clickable { browserState.openInChromeCustomTab(activeUrl) }
+                        .testTag("browser_google_custom_tab_button")
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInBrowser,
+                        contentDescription = null,
+                        tint = SlateObsidian,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = "Sign in via Chrome Tab",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateObsidian,
+                        maxLines = 1,
+                    )
+                }
+                if (!isGoogleAuth) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable { dismissedGoogleBarUrl = activeUrl },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss Google sign-in bar",
+                            tint = TextMuted,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = SlateBorder.copy(alpha = 0.45f))
         }
 
         // 4. Zero-Reload WebView Pool Viewport (View.VISIBLE vs View.GONE)

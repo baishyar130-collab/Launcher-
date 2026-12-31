@@ -460,11 +460,13 @@ fun DesktopScreen(
                                 apps = state.installedApps,
                                 pinnedPackages = pinnedPackages,
                                 pinnedTaskbarPackages = state.pinnedTaskbarPackages,
+                                desktopModePackages = state.desktopModePackages,
                                 onLaunchApp = { viewModel.launchAndroidApp(it) },
                                 onLaunchAppWithMode = { pkg, mode, label ->
                                     viewModel.launchAndroidApp(pkg, modeOverride = mode, labelHint = label)
                                 },
                                 onOpenDesktopWebApp = { spec -> viewModel.openDesktopWebApp(spec) },
+                                onToggleDesktopMode = { viewModel.toggleAppDesktopMode(it) },
                                 onTogglePin = { viewModel.togglePinAndroidApp(it) },
                                 onTogglePinTaskbar = { viewModel.togglePinTaskbarApp(it) },
                                 onRefresh = { viewModel.refreshInstalledApps() },
@@ -540,6 +542,7 @@ fun DesktopScreen(
                         installedApps = state.installedApps,
                         pinnedPackages = pinnedPackages,
                         pinnedTaskbarPackages = state.pinnedTaskbarPackages,
+                        desktopModePackages = state.desktopModePackages,
                         isLoadingApps = state.isLoadingApps,
                         maxHeightDp = desktopH,
                         isCompactWidth = isCompactWidth,
@@ -551,6 +554,7 @@ fun DesktopScreen(
                             viewModel.launchAndroidApp(pkg, modeOverride = mode, labelHint = label)
                         },
                         onOpenDesktopWebApp = { spec -> viewModel.openDesktopWebApp(spec) },
+                        onToggleDesktopMode = { viewModel.toggleAppDesktopMode(it) },
                         onTogglePinApp = { viewModel.togglePinAndroidApp(it) },
                         onTogglePinTaskbar = { viewModel.togglePinTaskbarApp(it) },
                         onRefreshApps = { viewModel.refreshInstalledApps() },

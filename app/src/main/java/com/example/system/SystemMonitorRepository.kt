@@ -33,7 +33,7 @@ class SystemMonitorRepository(private val context: Context) {
     private val dateFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
 
     val workspaceRootDir: File
-        get() = File(context.filesDir, "devdesk_home").apply {
+        get() = File(context.filesDir, "workspace").apply {
             if (!exists()) {
                 mkdirs()
                 File(this, "projects/hello-devdesk").mkdirs()

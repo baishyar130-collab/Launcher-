@@ -589,7 +589,7 @@ fun CreateDesktopItemDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Saved inside ~/devdesk_home and pinned to your desktop.",
+                    text = "Saved inside ~/workspace and pinned to your desktop.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )

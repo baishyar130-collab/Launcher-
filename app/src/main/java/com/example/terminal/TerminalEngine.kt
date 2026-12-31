@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,6 +25,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class TerminalEngine(private val context: Context) {
 
@@ -340,8 +342,20 @@ class TerminalEngine(private val context: Context) {
             return TerminalResult(lines = listOf(err("node: read error: ${it.message}")))
         }
 
-        val logs = mutableListOf<TerminalOutputLine>()
+        val logs = java.util.Collections.synchronizedList(mutableListOf<TerminalOutputLine>())
         val done = CompletableDeferred<String?>()
+        val evaluated = AtomicBoolean(false)
+        var webViewRef: WebView? = null
+
+        val wrapped = """
+            (function() {
+                try {
+                    $code
+                } catch (e) {
+                    console.error(e.toString());
+                }
+            })();
+        """.trimIndent()
 
         withContext(Dispatchers.Main) {
             val webView = WebView(context).apply {
@@ -360,27 +374,35 @@ class TerminalEngine(private val context: Context) {
                         return true
                     }
                 }
-            }
-            val wrapped = """
-                (function() {
-                    try {
-                        $code
-                    } catch (e) {
-                        console.error(e.toString());
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        if (evaluated.compareAndSet(false, true)) {
+                            view?.evaluateJavascript(wrapped) { result ->
+                                done.complete(result)
+                            }
+                        }
                     }
-                })();
-            """.trimIndent()
-            webView.evaluateJavascript(wrapped) { result ->
-                done.complete(result)
-                webView.destroy()
+                }
             }
+            webViewRef = webView
+            webView.loadDataWithBaseURL("about:blank", "", "text/html", "UTF-8", null)
         }
 
-        val returnVal = withTimeoutOrNull(4_000L) { done.await() }
+        val returnVal = try {
+            withTimeoutOrNull(4_000L) { done.await() }
+        } finally {
+            withContext(Dispatchers.Main) {
+                runCatching { webViewRef?.stopLoading() }
+                runCatching { webViewRef?.destroy() }
+                webViewRef = null
+            }
+        }
         val resultLines = mutableListOf<TerminalOutputLine>()
         resultLines.add(info("[node] Executed ${file.name} via embedded JS engine"))
-        resultLines.addAll(logs)
-        if (!returnVal.isNullOrBlank() && returnVal != "null") {
+        synchronized(logs) { resultLines.addAll(logs) }
+        if (returnVal == null && !done.isCompleted) {
+            resultLines.add(err("[node] Execution timed out after 4s"))
+        } else if (!returnVal.isNullOrBlank() && returnVal != "null") {
             resultLines.add(out("=> $returnVal"))
         }
         return TerminalResult(lines = resultLines)

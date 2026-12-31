@@ -153,7 +153,8 @@ class LandscapeLockOverlayService : Service() {
         var downRawY = 0f
         var dragged = false
 
-        container.setOnTouchListener { _, event ->
+        val dragTarget = container.findViewWithTag<TextView>("pill_label") ?: container
+        dragTarget.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
@@ -209,7 +210,7 @@ class LandscapeLockOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = bg
-            setPadding(dpToPx(12), dpToPx(7), dpToPx(8), dpToPx(7))
+            setPadding(dpToPx(12), dpToPx(2), dpToPx(4), dpToPx(2))
             elevation = dpToPx(8).toFloat()
 
             val labelView = TextView(this@LandscapeLockOverlayService).apply {
@@ -217,15 +218,18 @@ class LandscapeLockOverlayService : Service() {
                 text = buildPillText()
                 setTextColor(0xFFE2E8F0.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(0, dpToPx(6), dpToPx(4), dpToPx(6))
                 paint.isFakeBoldText = true
             }
             addView(labelView)
 
             val closeView = TextView(this@LandscapeLockOverlayService).apply {
-                text = "  ×"
+                tag = "pill_close"
+                text = "×"
                 setTextColor(0xFF94A3B8.toInt())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(dpToPx(6), 0, dpToPx(4), 0)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(dpToPx(10), dpToPx(6), dpToPx(10), dpToPx(6))
+                isClickable = true
                 contentDescription = "Unlock orientation and dismiss overlay"
                 setOnClickListener {
                     removeAllOverlays()

@@ -70,7 +70,8 @@ enum class AppId(
 }
 
 enum class AppCategory(val label: String) {
-    ALL("All"),
+    ALL("All Apps"),
+    DESKTOP_ALLOWED("Desktop Allowed"),
     DEV_TOOLS("Dev Tools"),
     ANDROID_APPS("Android Apps"),
     SYSTEM("System"),
