@@ -127,6 +127,9 @@ data class DesktopWindow(
     val savedFloatingY: Float = yDp,
     val savedFloatingW: Float = widthDp,
     val savedFloatingH: Float = heightDp,
+    val webAppTabId: String? = null,
+    val webAppUrl: String? = null,
+    val isBorderless: Boolean = false,
 )
 
 enum class ShortcutType {
@@ -172,6 +175,9 @@ data class SystemStatus(
     val timeWithSeconds: String = "00:00:00",
     val dateText: String = "",
     val hasAllFilesAccess: Boolean = false,
+    val isFreeformEnabled: Boolean = false,
+    val hasOverlayPermission: Boolean = false,
+    val isLandscapeLockActive: Boolean = false,
 )
 
 @Immutable

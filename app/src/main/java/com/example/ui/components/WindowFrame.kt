@@ -67,6 +67,7 @@ fun DesktopWindowFrame(
     window: DesktopWindow,
     isFocused: Boolean,
     isZenMode: Boolean = false,
+    isBorderless: Boolean = false,
     onFocus: () -> Unit,
     onMinimize: () -> Unit,
     onSnapLeft: () -> Unit,
@@ -113,8 +114,8 @@ fun DesktopWindowFrame(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Ultra-slim 26dp Window Title Bar (Zen, -, □, ×)
-                if (!isZenMode) {
+                // Ultra-slim 26dp Window Title Bar (Zen, -, □, ×) — hidden in Zen or Borderless Web-App mode
+                if (!isZenMode && !isBorderless) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

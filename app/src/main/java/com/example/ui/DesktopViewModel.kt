@@ -21,6 +21,10 @@ import com.example.model.TerminalEntry
 import com.example.model.WindowSnapMode
 import com.example.model.WorkspaceFileEntry
 import com.example.model.WorkspaceInfo
+import com.example.system.AppLaunchMode
+import com.example.system.DesktopWebAppCatalog
+import com.example.system.DesktopWebAppSpec
+import com.example.system.LandscapeLockOverlayService
 import com.example.system.SystemMonitorRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +49,8 @@ data class DesktopUiState(
     val accentTheme: AccentTheme = AccentTheme.ARCH_BLUE,
     val uiScalePercent: Int = 100,
     val launchOrientation: LaunchOrientationMode = LaunchOrientationMode.AUTO_LANDSCAPE,
+    val appLaunchMode: AppLaunchMode = AppLaunchMode.SMART_HYBRID,
+    val landscapeLockOnLaunch: Boolean = true,
     val isImmersiveMode: Boolean = true,
     val isDefaultHome: Boolean = false,
     val defaultHomePackage: String = "System Launcher",
@@ -62,6 +68,13 @@ data class DesktopUiState(
     val currentFileDirPath: String = "",
     val fileEntries: List<WorkspaceFileEntry> = emptyList(),
     val selectedEditorFile: String = "Main.kt",
+    val pendingWebAppLaunch: PendingWebAppLaunch? = null,
+)
+
+data class PendingWebAppLaunch(
+    val id: String = UUID.randomUUID().toString(),
+    val label: String,
+    val url: String,
 )
 
 private fun defaultWorkspaces(): List<WorkspaceInfo> = listOf(
@@ -168,6 +181,11 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
                 prefs.getString("launch_orientation", null),
                 LaunchOrientationMode.AUTO_LANDSCAPE,
             ),
+            appLaunchMode = loadEnum(
+                prefs.getString("app_launch_mode", null),
+                AppLaunchMode.SMART_HYBRID,
+            ),
+            landscapeLockOnLaunch = prefs.getBoolean("landscape_lock_on_launch", true),
             isImmersiveMode = prefs.getBoolean("immersive_mode", true),
             isDefaultHome = repository.isDefaultHomeLauncher(),
             defaultHomePackage = repository.getDefaultHomePackageName(),
@@ -339,7 +357,8 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
 
     fun openAppWindow(appId: AppId, switchToActiveWorkspace: Boolean = true) {
         val state = _uiState.value
-        val existing = state.windows.firstOrNull { it.appId == appId }
+        // For main Browser window, skip dedicated borderless web-app windows
+        val existing = state.windows.firstOrNull { it.appId == appId && it.webAppTabId == null }
         if (existing != null) {
             val z = ++nextZIndex
             _uiState.update { s ->
@@ -401,13 +420,148 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun launchAndroidApp(packageName: String) {
-        val launched = repository.launchAndroidApp(packageName)
+    fun launchAndroidApp(
+        packageName: String,
+        modeOverride: AppLaunchMode? = null,
+        labelHint: String? = null,
+    ) {
+        val state = _uiState.value
+        val appInfo = state.installedApps.firstOrNull { it.packageName == packageName }
+        val resolvedLabel = labelHint ?: appInfo?.label ?: packageName
+        val effectiveMode = modeOverride ?: state.appLaunchMode
+        val webAppMatch = DesktopWebAppCatalog.match(packageName, resolvedLabel)
+
+        // Tier 3: Smart Desktop Web-App Mode (instant desktop layout inside borderless browser window)
+        if ((effectiveMode == AppLaunchMode.WEB_APP || effectiveMode == AppLaunchMode.SMART_HYBRID) &&
+            webAppMatch != null
+        ) {
+            openDesktopWebApp(webAppMatch)
+            return
+        }
+
+        // Tier 1 & Tier 2: Freeform bounds launch + optional global landscape lock overlay
+        val useFreeform = effectiveMode != AppLaunchMode.LANDSCAPE_LOCK
+        val useLandscapeLock = effectiveMode == AppLaunchMode.LANDSCAPE_LOCK || state.landscapeLockOnLaunch
+
+        val outcome = repository.launchAndroidApp(
+            packageName = packageName,
+            appLabel = resolvedLabel,
+            useFreeform = useFreeform,
+            useLandscapeLock = useLandscapeLock,
+        )
+        val toast = when (outcome) {
+            SystemMonitorRepository.ExternalLaunchOutcome.FAILED ->
+                "Unable to launch package: $packageName"
+            SystemMonitorRepository.ExternalLaunchOutcome.FREEFORM_AND_LOCK ->
+                "Launched $resolvedLabel in Freeform + Landscape Lock"
+            SystemMonitorRepository.ExternalLaunchOutcome.FREEFORM_ONLY ->
+                if (state.systemStatus.isFreeformEnabled) {
+                    "Launched $resolvedLabel in Freeform window"
+                } else {
+                    "Enable Freeform in Settings → Display for floating windows"
+                }
+            SystemMonitorRepository.ExternalLaunchOutcome.LANDSCAPE_LOCK_ONLY ->
+                "Launched $resolvedLabel with Landscape Lock pill"
+            SystemMonitorRepository.ExternalLaunchOutcome.STANDARD ->
+                if (!state.systemStatus.hasOverlayPermission) {
+                    "Grant Overlay Permission in Settings to lock landscape"
+                } else null
+        }
         _uiState.update {
             it.copy(
                 isStartMenuOpen = false,
-                statusToast = if (launched) null else "Unable to launch package: $packageName",
+                systemStatus = repository.readSystemStatus(),
+                statusToast = toast,
             )
+        }
+    }
+
+    fun openDesktopWebApp(spec: DesktopWebAppSpec) {
+        openDesktopWebApp(label = spec.label, url = spec.url)
+    }
+
+    fun openDesktopWebApp(label: String, url: String) {
+        val state = _uiState.value
+        val existing = state.windows.firstOrNull {
+            it.appId == AppId.BROWSER && it.webAppUrl.equals(url, ignoreCase = true) && it.webAppTabId != null
+        }
+        if (existing != null) {
+            focusWindow(existing.id)
+            _uiState.update { it.copy(statusToast = "Focused $label Desktop Web-App") }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                isStartMenuOpen = false,
+                isSystemTrayOpen = false,
+                contextMenu = ContextMenuState(),
+                pendingWebAppLaunch = PendingWebAppLaunch(label = label, url = url),
+            )
+        }
+    }
+
+    fun consumePendingWebAppLaunch(launchId: String, label: String, url: String, tabId: String) {
+        val state = _uiState.value
+        if (state.pendingWebAppLaunch?.id != launchId) return
+        val deskW = state.desktopWidthDp.coerceAtLeast(600f)
+        val deskH = state.desktopHeightDp.coerceAtLeast(300f)
+        val targetW = (deskW * 0.88f).coerceIn(360f, deskW)
+        val targetH = (deskH * 0.92f).coerceIn(240f, deskH)
+        val cascade = (state.windows.count { it.webAppTabId != null } % 4) * 18f
+        val startX = ((deskW - targetW) / 2f + cascade).coerceIn(0f, (deskW - targetW).coerceAtLeast(0f))
+        val startY = ((deskH - targetH) / 2f + cascade).coerceIn(0f, (deskH - targetH).coerceAtLeast(0f))
+
+        val newWindow = DesktopWindow(
+            id = "win_webapp_${UUID.randomUUID().toString().take(6)}",
+            appId = AppId.BROWSER,
+            title = "$label · Desktop Web",
+            workspaceId = state.activeWorkspaceId,
+            xDp = startX,
+            yDp = startY,
+            widthDp = targetW,
+            heightDp = targetH,
+            isMinimized = false,
+            snapMode = WindowSnapMode.FLOATING,
+            zIndex = ++nextZIndex,
+            webAppTabId = tabId,
+            webAppUrl = url,
+            isBorderless = true,
+        )
+        _uiState.update {
+            it.copy(
+                windows = it.windows + newWindow,
+                pendingWebAppLaunch = null,
+                statusToast = "$label opened in Desktop Web-App Mode",
+            )
+        }
+    }
+
+    fun popOutWebAppToFullBrowser(windowId: String) {
+        val z = ++nextZIndex
+        _uiState.update { state ->
+            val target = state.windows.firstOrNull { it.id == windowId } ?: return@update state
+            val mainBrowser = state.windows.firstOrNull { it.appId == AppId.BROWSER && it.webAppTabId == null }
+            if (mainBrowser != null) {
+                state.copy(
+                    windows = state.windows
+                        .filterNot { it.id == windowId }
+                        .map { if (it.id == mainBrowser.id) it.copy(isMinimized = false, zIndex = z) else it },
+                )
+            } else {
+                state.copy(
+                    windows = state.windows.map {
+                        if (it.id == windowId) {
+                            it.copy(
+                                title = "Multi-Tab Browser",
+                                webAppTabId = null,
+                                webAppUrl = null,
+                                isBorderless = false,
+                                zIndex = z,
+                            )
+                        } else it
+                    },
+                )
+            }
         }
     }
 
@@ -666,7 +820,9 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         closeOverlays()
         when (shortcut.type) {
             ShortcutType.BUILT_IN_APP -> shortcut.appId?.let { openAppWindow(it) }
-            ShortcutType.ANDROID_APP -> shortcut.packageName?.let { launchAndroidApp(it) }
+            ShortcutType.ANDROID_APP -> shortcut.packageName?.let {
+                launchAndroidApp(packageName = it, labelHint = shortcut.label)
+            }
             ShortcutType.FOLDER -> {
                 shortcut.filePath?.let { path ->
                     navigateFilesTo(File(path))
@@ -791,6 +947,45 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(launchOrientation = mode, statusToast = "Orientation: ${mode.label}")
         }
+    }
+
+    fun setAppLaunchMode(mode: AppLaunchMode) {
+        prefs.edit().putString("app_launch_mode", mode.name).apply()
+        _uiState.update {
+            it.copy(appLaunchMode = mode, statusToast = "App Launch Mode: ${mode.label}")
+        }
+    }
+
+    fun setLandscapeLockOnLaunch(enabled: Boolean) {
+        prefs.edit().putBoolean("landscape_lock_on_launch", enabled).apply()
+        _uiState.update {
+            it.copy(
+                landscapeLockOnLaunch = enabled,
+                statusToast = if (enabled) "Auto Landscape Lock enabled" else "Auto Landscape Lock disabled",
+            )
+        }
+    }
+
+    fun toggleLandscapeLockOverlay(enable: Boolean) {
+        val ok = repository.toggleLandscapeLockOverlay(enable)
+        _uiState.update {
+            it.copy(
+                systemStatus = repository.readSystemStatus(),
+                statusToast = when {
+                    !ok -> "Grant 'Display over other apps' permission first"
+                    enable -> "Landscape Lock active — Return pill visible"
+                    else -> "Landscape Lock stopped"
+                },
+            )
+        }
+    }
+
+    fun openDeveloperSettings() {
+        repository.openDeveloperSettings()
+    }
+
+    fun openOverlayPermissionSettings() {
+        repository.openOverlayPermissionSettings()
     }
 
     fun setImmersiveMode(enabled: Boolean) {

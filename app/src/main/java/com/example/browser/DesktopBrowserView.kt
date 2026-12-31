@@ -112,6 +112,7 @@ fun DesktopBrowserView(
     browserState: BrowserStateHolder,
     isFullscreenBarsHidden: Boolean = false,
     onToggleZenFullscreen: () -> Unit = {},
+    excludedTabIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val activeTab = browserState.activeTab
@@ -195,13 +196,15 @@ fun DesktopBrowserView(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     browserState.tabs.forEach { tab ->
-                        BrowserTabPill(
-                            tab = tab,
-                            isActive = tab.id == activeTab?.id,
-                            onSelect = { browserState.selectTab(tab.id) },
-                            onToggleFreeze = { browserState.toggleFreezeTab(tab.id) },
-                            onClose = { browserState.closeTab(tab.id) },
-                        )
+                        if (tab.id !in excludedTabIds) {
+                            BrowserTabPill(
+                                tab = tab,
+                                isActive = tab.id == activeTab?.id,
+                                onSelect = { browserState.selectTab(tab.id) },
+                                onToggleFreeze = { browserState.toggleFreezeTab(tab.id) },
+                                onClose = { browserState.closeTab(tab.id) },
+                            )
+                        }
                     }
                 }
                 Box(
@@ -472,7 +475,7 @@ fun DesktopBrowserView(
         ) {
             val activeId = activeTab?.id
             val activeFrozen = activeTab?.isFrozen == true
-            val poolIdsSnapshot = browserState.webViewPool.keys.toList()
+            val poolIdsSnapshot = browserState.webViewPool.keys.filterNot { it in excludedTabIds }
 
             AndroidView(
                 factory = { ctx ->
@@ -484,7 +487,7 @@ fun DesktopBrowserView(
                     }
                 },
                 update = { container ->
-                    // Remove only WebViews whose tabs were closed (not in pool anymore)
+                    // Remove only WebViews whose tabs were closed or moved to a borderless Web-App window
                     val toRemove = mutableListOf<View>()
                     for (i in 0 until container.childCount) {
                         val child = container.getChildAt(i)
@@ -496,6 +499,7 @@ fun DesktopBrowserView(
 
                     // Attach live pooled WebViews and strictly toggle VISIBILITY (Zero Reload!)
                     browserState.webViewPool.forEach { (id, webView) ->
+                        if (id in excludedTabIds) return@forEach
                         if (webView.parent !== container) {
                             (webView.parent as? ViewGroup)?.removeView(webView)
                             container.addView(

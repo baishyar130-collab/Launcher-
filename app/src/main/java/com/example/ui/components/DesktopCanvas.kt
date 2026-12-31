@@ -29,8 +29,11 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenLockLandscape
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
@@ -78,6 +81,9 @@ import com.example.model.DesktopShortcut
 import com.example.model.DesktopWallpaper
 import com.example.model.InstalledAppInfo
 import com.example.model.ShortcutType
+import com.example.system.AppLaunchMode
+import com.example.system.DesktopWebAppCatalog
+import com.example.system.DesktopWebAppSpec
 import com.example.ui.theme.DangerRose
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.SlateBorder
@@ -85,8 +91,10 @@ import com.example.ui.theme.SlateCanvas
 import com.example.ui.theme.SlateObsidian
 import com.example.ui.theme.SlatePanel
 import com.example.ui.theme.SlateSurface
+import com.example.ui.theme.TerminalEmerald
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.UbuntuAmber
 import kotlin.math.roundToInt
 
 @Composable
@@ -367,6 +375,8 @@ fun DesktopContextMenuOverlay(
     targetShortcut: DesktopShortcut?,
     onDismiss: () -> Unit,
     onOpenShortcut: (DesktopShortcut) -> Unit,
+    onLaunchShortcutWithMode: (DesktopShortcut, AppLaunchMode) -> Unit = { sc, _ -> onOpenShortcut(sc) },
+    onOpenDesktopWebApp: (DesktopWebAppSpec) -> Unit = {},
     onRemoveShortcut: (String) -> Unit,
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
@@ -378,8 +388,19 @@ fun DesktopContextMenuOverlay(
 ) {
     if (!menuState.isVisible) return
 
-    val menuWidthDp = 216f
-    val menuHeightDp = if (targetShortcut != null) 124f else 284f
+    val webAppMatch = if (targetShortcut?.type == ShortcutType.ANDROID_APP) {
+        DesktopWebAppCatalog.match(targetShortcut.packageName, targetShortcut.label)
+    } else {
+        null
+    }
+
+    val menuWidthDp = 232f
+    val menuHeightDp = when {
+        targetShortcut == null -> 284f
+        targetShortcut.type == ShortcutType.ANDROID_APP && webAppMatch != null -> 228f
+        targetShortcut.type == ShortcutType.ANDROID_APP -> 180f
+        else -> 124f
+    }
     val clampedX = menuState.xDp.coerceIn(8f, (desktopWidthDp - menuWidthDp - 8f).coerceAtLeast(8f))
     val clampedY = menuState.yDp.coerceIn(8f, (desktopHeightDp - menuHeightDp - 8f).coerceAtLeast(8f))
 
@@ -412,10 +433,40 @@ fun DesktopContextMenuOverlay(
         ) {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
                 if (targetShortcut != null) {
-                    ContextMenuItemRow(
-                        icon = Icons.Rounded.OpenInNew,
-                        label = stringResource(R.string.menu_open),
-                        onClick = { onOpenShortcut(targetShortcut) },
+                    if (targetShortcut.type == ShortcutType.ANDROID_APP) {
+                        if (webAppMatch != null) {
+                            ContextMenuItemRow(
+                                icon = Icons.Rounded.OpenInBrowser,
+                                label = "Desktop Web-App (${webAppMatch.label})",
+                                tint = TerminalEmerald,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenDesktopWebApp(webAppMatch)
+                                },
+                            )
+                        }
+                        ContextMenuItemRow(
+                            icon = Icons.Rounded.PictureInPictureAlt,
+                            label = "Open in Freeform Window",
+                            tint = ElectricSky,
+                            onClick = { onLaunchShortcutWithMode(targetShortcut, AppLaunchMode.FREEFORM) },
+                        )
+                        ContextMenuItemRow(
+                            icon = Icons.Rounded.ScreenLockLandscape,
+                            label = "Open with Landscape Lock",
+                            tint = UbuntuAmber,
+                            onClick = { onLaunchShortcutWithMode(targetShortcut, AppLaunchMode.LANDSCAPE_LOCK) },
+                        )
+                    } else {
+                        ContextMenuItemRow(
+                            icon = Icons.Rounded.OpenInNew,
+                            label = stringResource(R.string.menu_open),
+                            onClick = { onOpenShortcut(targetShortcut) },
+                        )
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp, horizontal = 10.dp),
+                        color = SlateBorder.copy(alpha = 0.6f),
                     )
                     ContextMenuItemRow(
                         icon = Icons.Rounded.DeleteOutline,

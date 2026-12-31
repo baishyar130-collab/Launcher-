@@ -53,8 +53,8 @@ class BrowserStateHolder(private val context: Context) {
         // Defer WebView instantiation until the Browser window is actually opened
         val initialTab = BrowserTab(
             id = "tab_initial",
-            title = "github.com",
-            url = "https://github.com",
+            title = "New Tab",
+            url = HOME_URL,
             isLoading = false,
             isDesktopMode = true,
         )

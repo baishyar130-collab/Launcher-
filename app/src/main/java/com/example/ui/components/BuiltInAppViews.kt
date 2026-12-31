@@ -49,7 +49,10 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.Launch
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenLockLandscape
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.DropdownMenu
@@ -91,6 +94,9 @@ import androidx.compose.ui.unit.sp
 import com.example.model.InstalledAppInfo
 import com.example.model.TerminalEntry
 import com.example.model.WorkspaceFileEntry
+import com.example.system.AppLaunchMode
+import com.example.system.DesktopWebAppCatalog
+import com.example.system.DesktopWebAppSpec
 import com.example.ui.theme.DangerRose
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.IndigoAccent
@@ -648,6 +654,8 @@ fun InstalledAppsAppView(
     pinnedPackages: Set<String>,
     pinnedTaskbarPackages: Set<String> = emptySet(),
     onLaunchApp: (String) -> Unit,
+    onLaunchAppWithMode: (String, AppLaunchMode, String?) -> Unit = { pkg, _, _ -> onLaunchApp(pkg) },
+    onOpenDesktopWebApp: (DesktopWebAppSpec) -> Unit = {},
     onTogglePin: (InstalledAppInfo) -> Unit,
     onTogglePinTaskbar: (InstalledAppInfo) -> Unit = {},
     onRefresh: () -> Unit,
@@ -713,6 +721,9 @@ fun InstalledAppsAppView(
             items(filtered, key = { it.packageName }) { app ->
                 val pinnedDesktop = pinnedPackages.contains(app.packageName)
                 val pinnedTaskbar = pinnedTaskbarPackages.contains(app.packageName)
+                val webMatch = remember(app.packageName, app.label) {
+                    DesktopWebAppCatalog.match(app.packageName, app.label)
+                }
                 var menuOpen by remember(app.packageName) { mutableStateOf(false) }
 
                 Box {
@@ -732,13 +743,35 @@ fun InstalledAppsAppView(
                         AndroidAppIconView(drawable = app.icon, contentDescription = app.label, size = 34.dp)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (webMatch != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(TerminalEmerald.copy(alpha = 0.2f))
+                                            .border(0.75.dp, TerminalEmerald.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                            .clickable { onOpenDesktopWebApp(webMatch) }
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    ) {
+                                        Text(
+                                            text = "WEB",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = TerminalEmerald,
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = buildString {
                                     append(app.packageName)
@@ -764,14 +797,33 @@ fun InstalledAppsAppView(
                         onDismissRequest = { menuOpen = false },
                         containerColor = SlatePanel,
                     ) {
+                        if (webMatch != null) {
+                            DropdownMenuItem(
+                                text = { Text("Desktop Web-App (${webMatch.label})", color = TerminalEmerald) },
+                                leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = TerminalEmerald) },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenDesktopWebApp(webMatch)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
-                            text = { Text("Launch ${app.label}", color = TextPrimary) },
-                            leadingIcon = { Icon(Icons.Rounded.Launch, contentDescription = null, tint = TerminalEmerald) },
+                            text = { Text("Open in Freeform Window", color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, tint = ElectricSky) },
                             onClick = {
                                 menuOpen = false
-                                onLaunchApp(app.packageName)
+                                onLaunchAppWithMode(app.packageName, AppLaunchMode.FREEFORM, app.label)
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text("Open with Landscape Lock", color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.ScreenLockLandscape, contentDescription = null, tint = UbuntuAmber) },
+                            onClick = {
+                                menuOpen = false
+                                onLaunchAppWithMode(app.packageName, AppLaunchMode.LANDSCAPE_LOCK, app.label)
+                            },
+                        )
+                        HorizontalDivider(color = SlateBorder.copy(alpha = 0.5f))
                         DropdownMenuItem(
                             text = { Text(if (pinnedDesktop) "Unpin from Desktop" else "Pin to Desktop", color = TextPrimary) },
                             leadingIcon = {

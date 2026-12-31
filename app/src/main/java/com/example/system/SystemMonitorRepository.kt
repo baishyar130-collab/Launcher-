@@ -1,11 +1,13 @@
 package com.example.system
 
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -13,6 +15,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.view.WindowManager
 import com.example.model.InstalledAppInfo
 import com.example.model.SystemStatus
 import com.example.model.WorkspaceFileEntry
@@ -118,6 +121,9 @@ class SystemMonitorRepository(private val context: Context) {
             timeWithSeconds = timeSecondsFormat.format(now),
             dateText = dateFormat.format(now),
             hasAllFilesAccess = hasAllFiles,
+            isFreeformEnabled = isFreeformSupportEnabled(),
+            hasOverlayPermission = LandscapeLockOverlayService.canDrawOverlays(context),
+            isLandscapeLockActive = LandscapeLockOverlayService.isRunning.value,
         )
     }
 
@@ -165,17 +171,148 @@ class SystemMonitorRepository(private val context: Context) {
             .toList()
     }
 
-    fun launchAndroidApp(packageName: String): Boolean {
-        return runCatching {
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
-            if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launchIntent)
-                true
-            } else {
-                false
+    enum class ExternalLaunchOutcome {
+        FREEFORM_AND_LOCK,
+        FREEFORM_ONLY,
+        LANDSCAPE_LOCK_ONLY,
+        STANDARD,
+        FAILED,
+    }
+
+    fun launchAndroidApp(
+        packageName: String,
+        appLabel: String? = null,
+        useFreeform: Boolean = true,
+        useLandscapeLock: Boolean = true,
+    ): ExternalLaunchOutcome {
+        val launchIntent = runCatching {
+            context.packageManager.getLaunchIntentForPackage(packageName)
+        }.getOrNull() ?: return ExternalLaunchOutcome.FAILED
+
+        val lockStarted = if (useLandscapeLock && LandscapeLockOverlayService.canDrawOverlays(context)) {
+            LandscapeLockOverlayService.start(
+                context = context,
+                showReturnPill = true,
+                appLabel = appLabel,
+            )
+        } else {
+            false
+        }
+
+        if (useFreeform) {
+            val (screenWidth, screenHeight) = getLandscapeScreenPixelSize()
+            val left = 100.coerceAtMost((screenWidth / 6).coerceAtLeast(0))
+            val top = 60.coerceAtMost((screenHeight / 6).coerceAtLeast(0))
+            val right = (screenWidth - 100).coerceAtLeast(left + 320)
+            val bottom = (screenHeight - 80).coerceAtLeast(top + 240)
+            val bounds = Rect(left, top, right, bottom)
+
+            val freeformIntent = Intent(launchIntent).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
             }
+            val options = ActivityOptions.makeBasic().apply {
+                setLaunchBounds(bounds)
+            }
+            val launchedFreeform = runCatching {
+                context.startActivity(freeformIntent, options.toBundle())
+                true
+            }.getOrDefault(false)
+
+            if (launchedFreeform) {
+                return if (lockStarted) {
+                    ExternalLaunchOutcome.FREEFORM_AND_LOCK
+                } else {
+                    ExternalLaunchOutcome.FREEFORM_ONLY
+                }
+            }
+        }
+
+        val fallbackLaunched = runCatching {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launchIntent)
+            true
         }.getOrDefault(false)
+
+        return when {
+            !fallbackLaunched -> {
+                if (lockStarted) LandscapeLockOverlayService.stop(context)
+                ExternalLaunchOutcome.FAILED
+            }
+            lockStarted -> ExternalLaunchOutcome.LANDSCAPE_LOCK_ONLY
+            else -> ExternalLaunchOutcome.STANDARD
+        }
+    }
+
+    fun isFreeformSupportEnabled(): Boolean {
+        return runCatching {
+            Settings.Global.getInt(context.contentResolver, "enable_freeform_support", 0) != 0
+        }.getOrDefault(false)
+    }
+
+    fun isOverlayPermissionGranted(): Boolean = LandscapeLockOverlayService.canDrawOverlays(context)
+
+    fun toggleLandscapeLockOverlay(enable: Boolean): Boolean {
+        return if (enable) {
+            LandscapeLockOverlayService.start(context, showReturnPill = true, appLabel = null)
+        } else {
+            LandscapeLockOverlayService.stop(context)
+            true
+        }
+    }
+
+    fun openDeveloperSettings() {
+        val opened = runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }
+        }
+    }
+
+    fun openOverlayPermissionSettings() {
+        val opened = runCatching {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }
+        }
+    }
+
+    private fun getLandscapeScreenPixelSize(): Pair<Int, Int> {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        val (rawW, rawH) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
+            val b = wm.currentWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val dm = context.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+        val landscapeW = maxOf(rawW, rawH).coerceAtLeast(800)
+        val landscapeH = minOf(rawW, rawH).coerceAtLeast(480)
+        return landscapeW to landscapeH
     }
 
     fun isDefaultHomeLauncher(): Boolean {

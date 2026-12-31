@@ -60,6 +60,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.browser.DesktopBrowserView
+import com.example.browser.DesktopWebAppView
 import com.example.browser.rememberBrowserStateHolder
 import com.example.editor.NativeCodeEditorView
 import com.example.editor.rememberEditorStateHolder
@@ -153,8 +154,29 @@ fun DesktopScreen(
         }
     }
 
+    // Consume Smart Desktop Web-App launch requests using the persistent Desktop-UA WebView pool
+    val pendingWebApp = state.pendingWebAppLaunch
+    LaunchedEffect(pendingWebApp?.id) {
+        if (pendingWebApp != null) {
+            val tabId = browserState.createTab(
+                initialUrl = pendingWebApp.url,
+                select = false,
+                desktopMode = true,
+            )
+            viewModel.consumePendingWebAppLaunch(
+                launchId = pendingWebApp.id,
+                label = pendingWebApp.label,
+                url = pendingWebApp.url,
+                tabId = tabId,
+            )
+        }
+    }
+
     val installedByPkg = remember(state.installedApps) {
         state.installedApps.associateBy { it.packageName }
+    }
+    val webAppTabIds = remember(state.windows) {
+        state.windows.mapNotNull { it.webAppTabId }.toSet()
     }
     val pinnedPackages = remember(state.shortcuts) {
         state.shortcuts
@@ -339,6 +361,7 @@ fun DesktopScreen(
                         window = window,
                         isFocused = window.id == activeWindowId,
                         isZenMode = isWindowZen,
+                        isBorderless = window.isBorderless,
                         onFocus = { viewModel.focusWindow(window.id) },
                         onMinimize = { viewModel.minimizeWindow(window.id) },
                         onSnapLeft = { viewModel.snapWindow(window.id, WindowSnapMode.SPLIT_LEFT) },
@@ -347,6 +370,7 @@ fun DesktopScreen(
                         onToggleZen = { isZenMode = !isZenMode },
                         onClose = {
                             if (isWindowZen) isZenMode = false
+                            window.webAppTabId?.let { browserState.closeTab(it) }
                             viewModel.closeWindow(window.id)
                         },
                         onMoveBy = { dx, dy -> viewModel.moveWindowBy(window.id, dx, dy) },
@@ -375,11 +399,33 @@ fun DesktopScreen(
                                     viewModel.openAppWindow(AppId.TERMINAL)
                                 },
                             )
-                            AppId.BROWSER -> DesktopBrowserView(
-                                browserState = browserState,
-                                isFullscreenBarsHidden = isWindowZen,
-                                onToggleZenFullscreen = { isZenMode = !isZenMode },
-                            )
+                            AppId.BROWSER -> {
+                                val webTabId = window.webAppTabId
+                                if (webTabId != null) {
+                                    DesktopWebAppView(
+                                        browserState = browserState,
+                                        tabId = webTabId,
+                                        title = window.title,
+                                        onPopOutToBrowser = {
+                                            browserState.selectTab(webTabId)
+                                            viewModel.popOutWebAppToFullBrowser(window.id)
+                                        },
+                                        onToggleZen = { isZenMode = !isZenMode },
+                                        onClose = {
+                                            if (isWindowZen) isZenMode = false
+                                            browserState.closeTab(webTabId)
+                                            viewModel.closeWindow(window.id)
+                                        },
+                                    )
+                                } else {
+                                    DesktopBrowserView(
+                                        browserState = browserState,
+                                        isFullscreenBarsHidden = isWindowZen,
+                                        onToggleZenFullscreen = { isZenMode = !isZenMode },
+                                        excludedTabIds = webAppTabIds,
+                                    )
+                                }
+                            }
                             AppId.FILE_MANAGER -> NativeFileManagerView(
                                 state = fileManagerState,
                                 onOpenInEditor = { item ->
@@ -411,6 +457,10 @@ fun DesktopScreen(
                                 pinnedPackages = pinnedPackages,
                                 pinnedTaskbarPackages = state.pinnedTaskbarPackages,
                                 onLaunchApp = { viewModel.launchAndroidApp(it) },
+                                onLaunchAppWithMode = { pkg, mode, label ->
+                                    viewModel.launchAndroidApp(pkg, modeOverride = mode, labelHint = label)
+                                },
+                                onOpenDesktopWebApp = { spec -> viewModel.openDesktopWebApp(spec) },
                                 onTogglePin = { viewModel.togglePinAndroidApp(it) },
                                 onTogglePinTaskbar = { viewModel.togglePinTaskbarApp(it) },
                                 onRefresh = { viewModel.refreshInstalledApps() },
@@ -424,6 +474,8 @@ fun DesktopScreen(
                                     accentTheme = state.accentTheme,
                                     uiScalePercent = state.uiScalePercent,
                                     launchOrientation = state.launchOrientation,
+                                    appLaunchMode = state.appLaunchMode,
+                                    landscapeLockOnLaunch = state.landscapeLockOnLaunch,
                                     isImmersiveMode = state.isImmersiveMode,
                                     isDefaultHome = state.isDefaultHome,
                                     defaultHomePackage = state.defaultHomePackage,
@@ -436,6 +488,11 @@ fun DesktopScreen(
                                         viewModel.setLaunchOrientation(mode)
                                         onApplyOrientationMode(mode)
                                     },
+                                    onSelectAppLaunchMode = { viewModel.setAppLaunchMode(it) },
+                                    onToggleLandscapeLockOnLaunch = { viewModel.setLandscapeLockOnLaunch(it) },
+                                    onToggleLandscapeLockOverlay = { viewModel.toggleLandscapeLockOverlay(it) },
+                                    onOpenDeveloperSettings = { viewModel.openDeveloperSettings() },
+                                    onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings() },
                                     onToggleImmersiveMode = { enabled ->
                                         viewModel.setImmersiveMode(enabled)
                                         onApplyImmersiveMode(enabled)
@@ -485,6 +542,10 @@ fun DesktopScreen(
                         onCategorySelect = { viewModel.selectStartMenuCategory(it) },
                         onOpenBuiltInApp = { viewModel.openAppWindow(it) },
                         onLaunchAndroidApp = { viewModel.launchAndroidApp(it) },
+                        onLaunchAndroidAppWithMode = { pkg, mode, label ->
+                            viewModel.launchAndroidApp(pkg, modeOverride = mode, labelHint = label)
+                        },
+                        onOpenDesktopWebApp = { spec -> viewModel.openDesktopWebApp(spec) },
                         onTogglePinApp = { viewModel.togglePinAndroidApp(it) },
                         onTogglePinTaskbar = { viewModel.togglePinTaskbarApp(it) },
                         onRefreshApps = { viewModel.refreshInstalledApps() },
@@ -524,6 +585,17 @@ fun DesktopScreen(
                         targetShortcut = targetShortcut,
                         onDismiss = { viewModel.dismissContextMenu() },
                         onOpenShortcut = { viewModel.openShortcut(it) },
+                        onLaunchShortcutWithMode = { sc, mode ->
+                            viewModel.dismissContextMenu()
+                            sc.packageName?.let { pkg ->
+                                viewModel.launchAndroidApp(
+                                    packageName = pkg,
+                                    modeOverride = mode,
+                                    labelHint = sc.label,
+                                )
+                            }
+                        },
+                        onOpenDesktopWebApp = { spec -> viewModel.openDesktopWebApp(spec) },
                         onRemoveShortcut = { viewModel.removeShortcut(it) },
                         onNewFolder = { viewModel.requestCreateItem(CreateItemKind.FOLDER) },
                         onNewFile = { viewModel.requestCreateItem(CreateItemKind.FILE) },

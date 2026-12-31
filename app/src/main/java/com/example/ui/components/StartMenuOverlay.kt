@@ -34,8 +34,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Launch
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenLockLandscape
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +70,9 @@ import com.example.R
 import com.example.model.AppCategory
 import com.example.model.AppId
 import com.example.model.InstalledAppInfo
+import com.example.system.AppLaunchMode
+import com.example.system.DesktopWebAppCatalog
+import com.example.system.DesktopWebAppSpec
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SlateBorder
@@ -94,6 +100,8 @@ fun StartMenuOverlay(
     onCategorySelect: (AppCategory) -> Unit,
     onOpenBuiltInApp: (AppId) -> Unit,
     onLaunchAndroidApp: (String) -> Unit,
+    onLaunchAndroidAppWithMode: (String, AppLaunchMode, String?) -> Unit = { pkg, _, _ -> onLaunchAndroidApp(pkg) },
+    onOpenDesktopWebApp: (DesktopWebAppSpec) -> Unit = {},
     onTogglePinApp: (InstalledAppInfo) -> Unit,
     onTogglePinTaskbar: (InstalledAppInfo) -> Unit = {},
     onRefreshApps: () -> Unit,
@@ -227,6 +235,55 @@ fun StartMenuOverlay(
                         }
                     }
                 }
+
+                // Quick Desktop Web-App shortcuts (borderless Desktop-UA windows inside browser)
+                if (q.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "WEB APPS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                        )
+                        DesktopWebAppCatalog.featuredApps.forEach { spec ->
+                            Row(
+                                modifier = Modifier
+                                    .height(26.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(TerminalEmerald.copy(alpha = 0.14f))
+                                    .border(
+                                        0.75.dp,
+                                        TerminalEmerald.copy(alpha = 0.45f),
+                                        RoundedCornerShape(7.dp),
+                                    )
+                                    .clickable { onOpenDesktopWebApp(spec) }
+                                    .testTag("start_webapp_${spec.id}")
+                                    .padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInBrowser,
+                                    contentDescription = null,
+                                    tint = TerminalEmerald,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = spec.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             HorizontalDivider(color = SlateBorder.copy(alpha = 0.55f))
@@ -291,11 +348,19 @@ fun StartMenuOverlay(
                         }
                     } else {
                         items(filteredAndroid, key = { "pkg_${it.packageName}" }) { app ->
+                            val webMatch = remember(app.packageName, app.label) {
+                                DesktopWebAppCatalog.match(app.packageName, app.label)
+                            }
                             AndroidAppRow(
                                 app = app,
+                                webAppMatch = webMatch,
                                 isPinnedDesktop = pinnedPackages.contains(app.packageName),
                                 isPinnedTaskbar = pinnedTaskbarPackages.contains(app.packageName),
                                 onLaunch = { onLaunchAndroidApp(app.packageName) },
+                                onLaunchWithMode = { mode ->
+                                    onLaunchAndroidAppWithMode(app.packageName, mode, app.label)
+                                },
+                                onOpenWebApp = { spec -> onOpenDesktopWebApp(spec) },
                                 onTogglePinDesktop = { onTogglePinApp(app) },
                                 onTogglePinTaskbar = { onTogglePinTaskbar(app) },
                             )
@@ -406,9 +471,12 @@ private fun BuiltInAppRow(
 @Composable
 private fun AndroidAppRow(
     app: InstalledAppInfo,
+    webAppMatch: DesktopWebAppSpec?,
     isPinnedDesktop: Boolean,
     isPinnedTaskbar: Boolean,
     onLaunch: () -> Unit,
+    onLaunchWithMode: (AppLaunchMode) -> Unit,
+    onOpenWebApp: (DesktopWebAppSpec) -> Unit,
     onTogglePinDesktop: () -> Unit,
     onTogglePinTaskbar: () -> Unit,
 ) {
@@ -438,13 +506,37 @@ private fun AndroidAppRow(
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = app.label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = app.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (webAppMatch != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(TerminalEmerald.copy(alpha = 0.2f))
+                                .border(0.75.dp, TerminalEmerald.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .clickable { onOpenWebApp(webAppMatch) }
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = "WEB",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = TerminalEmerald,
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = if (isPinnedTaskbar) "${app.packageName} · Taskbar" else app.packageName,
                     style = MaterialTheme.typography.labelSmall,
@@ -471,14 +563,33 @@ private fun AndroidAppRow(
             onDismissRequest = { menuOpen = false },
             containerColor = SlatePanel,
         ) {
+            if (webAppMatch != null) {
+                DropdownMenuItem(
+                    text = { Text("Desktop Web-App (${webAppMatch.label})", color = TerminalEmerald) },
+                    leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = TerminalEmerald) },
+                    onClick = {
+                        menuOpen = false
+                        onOpenWebApp(webAppMatch)
+                    },
+                )
+            }
             DropdownMenuItem(
-                text = { Text("Launch ${app.label}", color = TextPrimary) },
-                leadingIcon = { Icon(Icons.Rounded.Launch, contentDescription = null, tint = TerminalEmerald) },
+                text = { Text("Open in Freeform Window", color = TextPrimary) },
+                leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, tint = ElectricSky) },
                 onClick = {
                     menuOpen = false
-                    onLaunch()
+                    onLaunchWithMode(AppLaunchMode.FREEFORM)
                 },
             )
+            DropdownMenuItem(
+                text = { Text("Open with Landscape Lock", color = TextPrimary) },
+                leadingIcon = { Icon(Icons.Rounded.ScreenLockLandscape, contentDescription = null, tint = UbuntuAmber) },
+                onClick = {
+                    menuOpen = false
+                    onLaunchWithMode(AppLaunchMode.LANDSCAPE_LOCK)
+                },
+            )
+            HorizontalDivider(color = SlateBorder.copy(alpha = 0.5f))
             DropdownMenuItem(
                 text = { Text(if (isPinnedDesktop) "Unpin from Desktop" else "Pin to Desktop", color = TextPrimary) },
                 leadingIcon = {

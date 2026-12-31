@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.ScreenLockLandscape
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -69,6 +71,7 @@ import com.example.model.AccentTheme
 import com.example.model.DesktopWallpaper
 import com.example.model.LaunchOrientationMode
 import com.example.model.SystemStatus
+import com.example.system.AppLaunchMode
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateCanvas
 import com.example.ui.theme.SlateObsidian
@@ -94,6 +97,8 @@ fun SystemSettingsWindow(
     accentTheme: AccentTheme,
     uiScalePercent: Int,
     launchOrientation: LaunchOrientationMode,
+    appLaunchMode: AppLaunchMode = AppLaunchMode.SMART_HYBRID,
+    landscapeLockOnLaunch: Boolean = true,
     isImmersiveMode: Boolean,
     isDefaultHome: Boolean,
     defaultHomePackage: String,
@@ -103,6 +108,11 @@ fun SystemSettingsWindow(
     onSelectAccent: (AccentTheme) -> Unit,
     onChangeUiScale: (Int) -> Unit,
     onSelectLaunchOrientation: (LaunchOrientationMode) -> Unit,
+    onSelectAppLaunchMode: (AppLaunchMode) -> Unit = {},
+    onToggleLandscapeLockOnLaunch: (Boolean) -> Unit = {},
+    onToggleLandscapeLockOverlay: (Boolean) -> Unit = {},
+    onOpenDeveloperSettings: () -> Unit = {},
+    onOpenOverlaySettings: () -> Unit = {},
     onToggleImmersiveMode: (Boolean) -> Unit,
     onOpenDefaultLauncher: () -> Unit,
     onOpenStorageSettings: () -> Unit,
@@ -153,6 +163,8 @@ fun SystemSettingsWindow(
                         accentTheme = accentTheme,
                         uiScalePercent = uiScalePercent,
                         launchOrientation = launchOrientation,
+                        appLaunchMode = appLaunchMode,
+                        landscapeLockOnLaunch = landscapeLockOnLaunch,
                         isImmersiveMode = isImmersiveMode,
                         isDefaultHome = isDefaultHome,
                         defaultHomePackage = defaultHomePackage,
@@ -162,6 +174,11 @@ fun SystemSettingsWindow(
                         onSelectAccent = onSelectAccent,
                         onChangeUiScale = onChangeUiScale,
                         onSelectLaunchOrientation = onSelectLaunchOrientation,
+                        onSelectAppLaunchMode = onSelectAppLaunchMode,
+                        onToggleLandscapeLockOnLaunch = onToggleLandscapeLockOnLaunch,
+                        onToggleLandscapeLockOverlay = onToggleLandscapeLockOverlay,
+                        onOpenDeveloperSettings = onOpenDeveloperSettings,
+                        onOpenOverlaySettings = onOpenOverlaySettings,
                         onToggleImmersiveMode = onToggleImmersiveMode,
                         onOpenDefaultLauncher = onOpenDefaultLauncher,
                         onOpenStorageSettings = onOpenStorageSettings,
@@ -229,6 +246,8 @@ fun SystemSettingsWindow(
                         accentTheme = accentTheme,
                         uiScalePercent = uiScalePercent,
                         launchOrientation = launchOrientation,
+                        appLaunchMode = appLaunchMode,
+                        landscapeLockOnLaunch = landscapeLockOnLaunch,
                         isImmersiveMode = isImmersiveMode,
                         isDefaultHome = isDefaultHome,
                         defaultHomePackage = defaultHomePackage,
@@ -238,6 +257,11 @@ fun SystemSettingsWindow(
                         onSelectAccent = onSelectAccent,
                         onChangeUiScale = onChangeUiScale,
                         onSelectLaunchOrientation = onSelectLaunchOrientation,
+                        onSelectAppLaunchMode = onSelectAppLaunchMode,
+                        onToggleLandscapeLockOnLaunch = onToggleLandscapeLockOnLaunch,
+                        onToggleLandscapeLockOverlay = onToggleLandscapeLockOverlay,
+                        onOpenDeveloperSettings = onOpenDeveloperSettings,
+                        onOpenOverlaySettings = onOpenOverlaySettings,
                         onToggleImmersiveMode = onToggleImmersiveMode,
                         onOpenDefaultLauncher = onOpenDefaultLauncher,
                         onOpenStorageSettings = onOpenStorageSettings,
@@ -255,6 +279,8 @@ private fun SettingsContentPane(
     accentTheme: AccentTheme,
     uiScalePercent: Int,
     launchOrientation: LaunchOrientationMode,
+    appLaunchMode: AppLaunchMode,
+    landscapeLockOnLaunch: Boolean,
     isImmersiveMode: Boolean,
     isDefaultHome: Boolean,
     defaultHomePackage: String,
@@ -264,6 +290,11 @@ private fun SettingsContentPane(
     onSelectAccent: (AccentTheme) -> Unit,
     onChangeUiScale: (Int) -> Unit,
     onSelectLaunchOrientation: (LaunchOrientationMode) -> Unit,
+    onSelectAppLaunchMode: (AppLaunchMode) -> Unit,
+    onToggleLandscapeLockOnLaunch: (Boolean) -> Unit,
+    onToggleLandscapeLockOverlay: (Boolean) -> Unit,
+    onOpenDeveloperSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
     onToggleImmersiveMode: (Boolean) -> Unit,
     onOpenDefaultLauncher: () -> Unit,
     onOpenStorageSettings: () -> Unit,
@@ -449,6 +480,169 @@ private fun SettingsContentPane(
                             onCheckedChange = onToggleImmersiveMode,
                             colors = SwitchDefaults.colors(checkedThumbColor = SlateObsidian, checkedTrackColor = primary),
                         )
+                    }
+                }
+
+                HorizontalDivider(color = SlateBorder.copy(alpha = 0.6f))
+                Text("Hybrid App Launch (3-Tier Desktop Mode)", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppLaunchMode.entries.forEach { mode ->
+                        val selected = mode == appLaunchMode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) primary.copy(alpha = 0.16f) else SlateSurface)
+                                .border(1.dp, if (selected) primary else SlateBorder, RoundedCornerShape(10.dp))
+                                .clickable { onSelectAppLaunchMode(mode) }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(mode.label, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
+                            if (selected) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = primary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+
+                // 1. Freeform Desktop Windows Setup Card
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SlatePanel,
+                    border = BorderStroke(
+                        1.dp,
+                        if (systemStatus.isFreeformEnabled) TerminalEmerald.copy(alpha = 0.55f) else UbuntuAmber.copy(alpha = 0.55f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = null,
+                                tint = if (systemStatus.isFreeformEnabled) TerminalEmerald else UbuntuAmber,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (systemStatus.isFreeformEnabled) "Freeform Desktop Windows Enabled" else "Enable Freeform Desktop Windows",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                            )
+                        }
+                        Text(
+                            text = if (systemStatus.isFreeformEnabled) {
+                                "Android apps launch in floating resizable bounds over your workspace."
+                            } else {
+                                "In Developer Options, enable \"Enable freeform windows\" and \"Force activities to be resizable\", then restart your phone."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                        Button(
+                            onClick = onOpenDeveloperSettings,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (systemStatus.isFreeformEnabled) TerminalEmerald else UbuntuAmber,
+                                contentColor = SlateObsidian,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .testTag("settings_open_dev_options"),
+                        ) {
+                            Text(if (systemStatus.isFreeformEnabled) "Open Developer Options" else "Enable Freeform in Developer Options")
+                        }
+                    }
+                }
+
+                // 2. Global Landscape Force-Lock (SYSTEM_ALERT_WINDOW) Card
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SlatePanel,
+                    border = BorderStroke(
+                        1.dp,
+                        if (systemStatus.hasOverlayPermission) TerminalEmerald.copy(alpha = 0.55f) else primary.copy(alpha = 0.55f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.ScreenLockLandscape,
+                                contentDescription = null,
+                                tint = if (systemStatus.hasOverlayPermission) TerminalEmerald else primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Global Landscape Force-Lock",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Text(
+                            text = if (systemStatus.hasOverlayPermission) {
+                                "Overlay permission granted. External apps stay locked horizontal with a floating \"Return to Linux Desktop\" pill."
+                            } else {
+                                "Allow \"Display over other apps\" so external apps like YouTube stay locked in Landscape mode with a floating Return button."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Auto-lock when opening external apps",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = landscapeLockOnLaunch,
+                                onCheckedChange = onToggleLandscapeLockOnLaunch,
+                                colors = SwitchDefaults.colors(checkedThumbColor = SlateObsidian, checkedTrackColor = primary),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = onOpenOverlaySettings,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (systemStatus.hasOverlayPermission) SlateSurface else primary,
+                                    contentColor = if (systemStatus.hasOverlayPermission) TextPrimary else SlateObsidian,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .testTag("settings_overlay_permission"),
+                            ) {
+                                Text(if (systemStatus.hasOverlayPermission) "Overlay Settings" else "Grant Overlay")
+                            }
+                            if (systemStatus.hasOverlayPermission) {
+                                Button(
+                                    onClick = { onToggleLandscapeLockOverlay(!systemStatus.isLandscapeLockActive) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (systemStatus.isLandscapeLockActive) UbuntuAmber else TerminalEmerald,
+                                        contentColor = SlateObsidian,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .testTag("settings_toggle_landscape_lock"),
+                                ) {
+                                    Text(if (systemStatus.isLandscapeLockActive) "Stop Lock" else "Test Lock Pill")
+                                }
+                            }
+                        }
                     }
                 }
             }
