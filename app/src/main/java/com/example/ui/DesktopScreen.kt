@@ -499,6 +499,7 @@ fun DesktopScreen(
                                     onToggleLandscapeLockOverlay = { viewModel.toggleLandscapeLockOverlay(it) },
                                     onOpenDeveloperSettings = { viewModel.openDeveloperSettings() },
                                     onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings() },
+                                    onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
                                     onToggleImmersiveMode = { enabled ->
                                         viewModel.setImmersiveMode(enabled)
                                         onApplyImmersiveMode(enabled)

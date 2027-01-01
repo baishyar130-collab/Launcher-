@@ -113,6 +113,7 @@ fun SystemSettingsWindow(
     onToggleLandscapeLockOverlay: (Boolean) -> Unit = {},
     onOpenDeveloperSettings: () -> Unit = {},
     onOpenOverlaySettings: () -> Unit = {},
+    onOpenAccessibilitySettings: () -> Unit = {},
     onToggleImmersiveMode: (Boolean) -> Unit,
     onOpenDefaultLauncher: () -> Unit,
     onOpenStorageSettings: () -> Unit,
@@ -179,6 +180,7 @@ fun SystemSettingsWindow(
                         onToggleLandscapeLockOverlay = onToggleLandscapeLockOverlay,
                         onOpenDeveloperSettings = onOpenDeveloperSettings,
                         onOpenOverlaySettings = onOpenOverlaySettings,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                         onToggleImmersiveMode = onToggleImmersiveMode,
                         onOpenDefaultLauncher = onOpenDefaultLauncher,
                         onOpenStorageSettings = onOpenStorageSettings,
@@ -262,6 +264,7 @@ fun SystemSettingsWindow(
                         onToggleLandscapeLockOverlay = onToggleLandscapeLockOverlay,
                         onOpenDeveloperSettings = onOpenDeveloperSettings,
                         onOpenOverlaySettings = onOpenOverlaySettings,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                         onToggleImmersiveMode = onToggleImmersiveMode,
                         onOpenDefaultLauncher = onOpenDefaultLauncher,
                         onOpenStorageSettings = onOpenStorageSettings,
@@ -295,6 +298,7 @@ private fun SettingsContentPane(
     onToggleLandscapeLockOverlay: (Boolean) -> Unit,
     onOpenDeveloperSettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onToggleImmersiveMode: (Boolean) -> Unit,
     onOpenDefaultLauncher: () -> Unit,
     onOpenStorageSettings: () -> Unit,
@@ -509,7 +513,67 @@ private fun SettingsContentPane(
                     }
                 }
 
-                // 1. Freeform Desktop Windows Setup Card
+                // 0. Desktop Rotation Accessibility Service (Vivo Funtouch OS / OEM Bypass)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SlatePanel,
+                    border = BorderStroke(
+                        1.dp,
+                        if (systemStatus.hasAccessibilityRotationService) TerminalEmerald.copy(alpha = 0.65f) else UbuntuAmber.copy(alpha = 0.65f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.ScreenLockLandscape,
+                                contentDescription = null,
+                                tint = if (systemStatus.hasAccessibilityRotationService) TerminalEmerald else UbuntuAmber,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (systemStatus.hasAccessibilityRotationService) {
+                                    "Desktop Rotation Service Active"
+                                } else {
+                                    "Enable Desktop Rotation Service"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                            )
+                        }
+                        Text(
+                            text = if (systemStatus.hasAccessibilityRotationService) {
+                                "Accessibility orientation lock is active. Apps with Desktop Mode ON launch side-by-side in Split-Screen and stay locked in Landscape on Vivo / OEM phones."
+                            } else {
+                                "Bypasses Vivo Funtouch OS overlay limits so external apps with Desktop Mode ON stay locked in Landscape with zero screen-content reading."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                        Button(
+                            onClick = onOpenAccessibilitySettings,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (systemStatus.hasAccessibilityRotationService) TerminalEmerald else UbuntuAmber,
+                                contentColor = SlateObsidian,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_enable_accessibility_rotation"),
+                        ) {
+                            Text(
+                                if (systemStatus.hasAccessibilityRotationService) {
+                                    "Manage Desktop Rotation Service"
+                                } else {
+                                    "Enable Desktop Rotation Service"
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // 1. Freeform Desktop Windows Setup Card (Optional fallback for non-Vivo ROMs)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = SlatePanel,

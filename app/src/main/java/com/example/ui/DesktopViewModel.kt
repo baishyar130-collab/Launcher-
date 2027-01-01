@@ -26,6 +26,7 @@ import com.example.model.WindowSnapMode
 import com.example.model.WorkspaceFileEntry
 import com.example.model.WorkspaceInfo
 import com.example.system.AppLaunchMode
+import com.example.system.DesktopAccessibilityService
 import com.example.system.DesktopWebAppCatalog
 import com.example.system.DesktopWebAppSpec
 import com.example.system.LandscapeLockOverlayService
@@ -222,6 +223,7 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     }
 
     init {
+        DesktopAccessibilityService.setDesktopModePackages(_uiState.value.desktopModePackages)
         startTelemetryPolling()
         registerPackageChangeReceiver()
         refreshInstalledApps()
@@ -474,11 +476,12 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
             val turningOn = !current.contains(packageName)
             val updated = if (turningOn) current + packageName else current - packageName
             prefs.edit().putStringSet("desktop_mode_allowed_apps", HashSet(updated)).apply()
+            DesktopAccessibilityService.setDesktopModePackages(updated)
             val label = state.installedApps.firstOrNull { it.packageName == packageName }?.label ?: packageName
             state.copy(
                 desktopModePackages = updated,
                 statusToast = if (turningOn) {
-                    "$label: Desktop Mode ON (Freeform + Landscape)"
+                    "$label: Desktop Mode ON (Split-Screen + Landscape Lock)"
                 } else {
                     "$label: Desktop Mode OFF (Standard Full-Screen)"
                 },
@@ -535,22 +538,18 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         val toast = when (outcome) {
             SystemMonitorRepository.ExternalLaunchOutcome.FAILED ->
                 "Unable to launch package: $packageName"
-            SystemMonitorRepository.ExternalLaunchOutcome.FREEFORM_AND_LOCK ->
-                if (shouldReorder) "Resumed $resolvedLabel in Freeform + Landscape Lock"
-                else "Launched $resolvedLabel in Freeform + Landscape Lock"
-            SystemMonitorRepository.ExternalLaunchOutcome.FREEFORM_ONLY ->
-                if (state.systemStatus.isFreeformEnabled) {
-                    if (shouldReorder) "Resumed $resolvedLabel in Freeform window"
-                    else "Launched $resolvedLabel in Freeform window"
-                } else {
-                    "Enable Freeform in Settings → Display for floating windows"
-                }
+            SystemMonitorRepository.ExternalLaunchOutcome.SPLIT_SCREEN_AND_LOCK ->
+                if (shouldReorder) "Resumed $resolvedLabel in Split-Screen + Landscape Lock"
+                else "Launched $resolvedLabel in Split-Screen + Landscape Lock"
+            SystemMonitorRepository.ExternalLaunchOutcome.SPLIT_SCREEN_ONLY ->
+                if (shouldReorder) "Resumed $resolvedLabel side-by-side (enable Desktop Rotation Service for landscape lock)"
+                else "Launched $resolvedLabel side-by-side (enable Desktop Rotation Service for landscape lock)"
             SystemMonitorRepository.ExternalLaunchOutcome.LANDSCAPE_LOCK_ONLY ->
-                if (shouldReorder) "Resumed $resolvedLabel with Landscape Lock pill"
-                else "Launched $resolvedLabel with Landscape Lock pill"
+                if (shouldReorder) "Resumed $resolvedLabel with Landscape Lock"
+                else "Launched $resolvedLabel with Landscape Lock"
             SystemMonitorRepository.ExternalLaunchOutcome.STANDARD ->
-                if (useLandscapeLock && !state.systemStatus.hasOverlayPermission) {
-                    "Grant Overlay Permission in Settings to lock landscape"
+                if (useLandscapeLock && !state.systemStatus.hasAccessibilityRotationService) {
+                    "Enable Desktop Rotation Service in Settings → Display for Vivo landscape lock"
                 } else null
         }
         _uiState.update { current ->
@@ -1120,6 +1119,10 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
 
     fun openOverlayPermissionSettings() {
         repository.openOverlayPermissionSettings()
+    }
+
+    fun openAccessibilitySettings() {
+        repository.openAccessibilitySettings()
     }
 
     fun setImmersiveMode(enabled: Boolean) {

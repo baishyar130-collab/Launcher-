@@ -118,13 +118,12 @@ fun DesktopBrowserView(
 ) {
     val activeTab = browserState.activeTab
     LaunchedEffect(activeTab?.id) {
-        activeTab?.id?.let { browserState.ensureWebView(it) }
+        activeTab?.id?.let { browserState.ensureSession(it) }
     }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalFloatingKeyboard.current
     val softKeyboard = LocalSoftwareKeyboardController.current
     var showBookmarksBar by remember { mutableStateOf(false) }
-    var dismissedGoogleBarUrl by remember { mutableStateOf<String?>(null) }
     var addressValue by remember(activeTab?.id, activeTab?.url) {
         val initial = activeTab?.url.orEmpty()
         mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
@@ -468,90 +467,7 @@ fun DesktopBrowserView(
             HorizontalDivider(color = SlateBorder.copy(alpha = 0.55f))
         }
 
-        // One-tap Chrome Custom Tab fallback banner on Google Sign-In / google.com pages
-        val activeUrl = activeTab?.url
-        val isGoogleAuth = isGoogleAuthUrl(activeUrl)
-        val showGoogleFallbackBar = !isFullscreenBarsHidden &&
-            activeUrl != null &&
-            (isGoogleAuth || isGoogleDomainUrl(activeUrl)) &&
-            (isGoogleAuth || dismissedGoogleBarUrl != activeUrl)
-        if (showGoogleFallbackBar && activeUrl != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(30.dp)
-                    .background(
-                        if (isGoogleAuth) UbuntuAmber.copy(alpha = 0.16f)
-                        else SlatePanel.copy(alpha = 0.94f),
-                    )
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = if (isGoogleAuth) UbuntuAmber else TerminalEmerald,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = if (isGoogleAuth) {
-                        "Google Sign-In blocked? Authenticate with your device account:"
-                    } else {
-                        "Use your saved device Google account for sign-in:"
-                    },
-                    fontSize = 10.5.sp,
-                    color = if (isGoogleAuth) TextPrimary else TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(
-                    modifier = Modifier
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (isGoogleAuth) UbuntuAmber else ElectricSky)
-                        .clickable { browserState.openInChromeCustomTab(activeUrl) }
-                        .testTag("browser_google_custom_tab_button")
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInBrowser,
-                        contentDescription = null,
-                        tint = SlateObsidian,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = "Sign in via Chrome Tab",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SlateObsidian,
-                        maxLines = 1,
-                    )
-                }
-                if (!isGoogleAuth) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .clickable { dismissedGoogleBarUrl = activeUrl },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss Google sign-in bar",
-                            tint = TextMuted,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(color = SlateBorder.copy(alpha = 0.45f))
-        }
-
-        // 4. Zero-Reload WebView Pool Viewport (View.VISIBLE vs View.GONE)
+        // 4. Zero-Reload GeckoView Pool Viewport (View.VISIBLE vs View.GONE)
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -560,7 +476,7 @@ fun DesktopBrowserView(
         ) {
             val activeId = activeTab?.id
             val activeFrozen = activeTab?.isFrozen == true
-            val poolIdsSnapshot = browserState.webViewPool.keys.filterNot { it in excludedTabIds }
+            val poolIdsSnapshot = browserState.geckoViewPool.keys.filterNot { it in excludedTabIds }
 
             AndroidView(
                 factory = { ctx ->
@@ -572,23 +488,23 @@ fun DesktopBrowserView(
                     }
                 },
                 update = { container ->
-                    // Remove only WebViews whose tabs were closed or moved to a borderless Web-App window
+                    // Remove only GeckoViews whose tabs were closed or moved to a borderless Web-App window
                     val toRemove = mutableListOf<View>()
                     for (i in 0 until container.childCount) {
                         val child = container.getChildAt(i)
-                        if (poolIdsSnapshot.none { browserState.webViewPool[it] === child }) {
+                        if (poolIdsSnapshot.none { browserState.geckoViewPool[it] === child }) {
                             toRemove.add(child)
                         }
                     }
                     toRemove.forEach { container.removeView(it) }
 
-                    // Attach live pooled WebViews and strictly toggle VISIBILITY (Zero Reload!)
-                    browserState.webViewPool.forEach { (id, webView) ->
+                    // Attach live pooled GeckoViews and strictly toggle VISIBILITY (Zero Reload!)
+                    browserState.geckoViewPool.forEach { (id, geckoView) ->
                         if (id in excludedTabIds) return@forEach
-                        if (webView.parent !== container) {
-                            (webView.parent as? ViewGroup)?.removeView(webView)
+                        if (geckoView.parent !== container) {
+                            (geckoView.parent as? ViewGroup)?.removeView(geckoView)
                             container.addView(
-                                webView,
+                                geckoView,
                                 FrameLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -597,13 +513,13 @@ fun DesktopBrowserView(
                         }
                         val shouldShow = (id == activeId && !activeFrozen)
                         val desiredVis = if (shouldShow) View.VISIBLE else View.GONE
-                        if (webView.visibility != desiredVis) {
-                            webView.visibility = desiredVis
+                        if (geckoView.visibility != desiredVis) {
+                            geckoView.visibility = desiredVis
                         }
                     }
                 },
                 onRelease = { container ->
-                    // Detach cleanly WITHOUT calling destroy() so tabs survive minimize/workspace switch!
+                    // Detach cleanly WITHOUT closing GeckoSessions so tabs survive minimize/workspace switch!
                     container.removeAllViews()
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -904,7 +820,7 @@ private fun BrowserJsConsolePanel(
             if (logs.isEmpty()) {
                 item {
                     Text(
-                        text = "No console messages yet. Capture active for current tab.",
+                        text = "GeckoView engine active (direct Google Sign-In enabled). Use Terminal 'node' to run JS files.",
                         style = TextStyle(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.5.sp,

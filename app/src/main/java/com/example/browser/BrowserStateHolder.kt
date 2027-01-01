@@ -1,21 +1,11 @@
 package com.example.browser
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
-import android.os.Message
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
@@ -29,21 +19,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.platform.LocalContext
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
 /**
- * Persistent state holder managing a Zero-Reload Android WebView pool.
+ * Persistent state holder managing a Zero-Reload Mozilla GeckoView pool.
  *
- * All open tabs remain alive in [webViewPool] so switching tabs toggles only
- * View.VISIBLE / View.GONE without recreating or reloading any WebView.
+ * Each open tab keeps its own [GeckoSession] and [GeckoView] alive in memory
+ * so switching tabs toggles only View.VISIBLE / View.GONE without recreating
+ * or reloading any page, while running the genuine Firefox Gecko engine for
+ * direct Google Sign-In, Gmail, YouTube, and Google AI Studio sessions.
  */
 class BrowserStateHolder(private val context: Context) {
 
     val tabs: SnapshotStateList<BrowserTab> = mutableStateListOf()
-    val webViewPool: SnapshotStateMap<String, WebView> = mutableStateMapOf()
+    val geckoViewPool: SnapshotStateMap<String, GeckoView> = mutableStateMapOf()
+    val sessionPool: SnapshotStateMap<String, GeckoSession> = mutableStateMapOf()
     val consoleLogs: SnapshotStateList<ConsoleLogEntry> = mutableStateListOf()
 
     var activeTabId: String by mutableStateOf("")
@@ -53,11 +51,10 @@ class BrowserStateHolder(private val context: Context) {
     var consoleFilter: ConsoleLogLevel? by mutableStateOf(null)
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-    private var defaultMobileUserAgent: String? = null
     private val openerTabMap = mutableMapOf<String, String>()
 
     init {
-        // Defer WebView instantiation until the Browser window is actually opened
+        // Defer GeckoRuntime/GeckoSession creation until the Browser window is actually opened
         val initialTab = BrowserTab(
             id = "tab_initial",
             title = "New Tab",
@@ -72,15 +69,23 @@ class BrowserStateHolder(private val context: Context) {
     val activeTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
 
-    fun ensureWebView(tabId: String): WebView? {
-        webViewPool[tabId]?.let { return it }
+    fun ensureSession(tabId: String): GeckoView? {
+        geckoViewPool[tabId]?.let { return it }
         val tab = tabs.firstOrNull { it.id == tabId } ?: return null
         if (tab.isFrozen) return null
-        val wv = createConfiguredWebView(tabId, tab.isDesktopMode)
-        webViewPool[tabId] = wv
+
+        val session = createConfiguredSession(tabId, tab.isDesktopMode)
+        val runtime = GeckoRuntimeProvider.getOrCreate(context)
+        session.open(runtime)
+        session.setActive(tabId == activeTabId)
+
+        val view = createGeckoView(tabId, session)
+        sessionPool[tabId] = session
+        geckoViewPool[tabId] = view
+
         updateTab(tabId) { it.copy(isLoading = true) }
-        wv.loadUrl(tab.url)
-        return wv
+        session.loadUri(tab.url)
+        return view
     }
 
     fun createTab(
@@ -98,11 +103,19 @@ class BrowserStateHolder(private val context: Context) {
             isDesktopMode = desktopMode,
         )
         tabs.add(tab)
-        val webView = createConfiguredWebView(tabId, desktopMode)
-        webViewPool[tabId] = webView
-        webView.loadUrl(resolved)
+
+        val session = createConfiguredSession(tabId, desktopMode)
+        val runtime = GeckoRuntimeProvider.getOrCreate(context)
+        session.open(runtime)
+        session.setActive(select)
+
+        val view = createGeckoView(tabId, session)
+        sessionPool[tabId] = session
+        geckoViewPool[tabId] = view
+        session.loadUri(resolved)
+
         if (select) {
-            activeTabId = tabId
+            selectTab(tabId)
         }
         return tabId
     }
@@ -118,16 +131,30 @@ class BrowserStateHolder(private val context: Context) {
             isDesktopMode = true,
         )
         tabs.add(tab)
-        val webView = createConfiguredWebView(tabId, desktopMode = true)
-        webViewPool[tabId] = webView
-        webView.loadDataWithBaseURL("http://localhost:3000/", html, "text/html", "UTF-8", null)
-        activeTabId = tabId
+
+        val session = createConfiguredSession(tabId, desktopMode = true)
+        val runtime = GeckoRuntimeProvider.getOrCreate(context)
+        session.open(runtime)
+        session.setActive(true)
+
+        val view = createGeckoView(tabId, session)
+        sessionPool[tabId] = session
+        geckoViewPool[tabId] = view
+        session.load(
+            GeckoSession.Loader()
+                .data(html, "text/html"),
+        )
+        selectTab(tabId)
         return tabId
     }
 
     fun selectTab(tabId: String) {
-        if (tabs.any { it.id == tabId }) {
-            activeTabId = tabId
+        if (tabs.none { it.id == tabId }) return
+        activeTabId = tabId
+        sessionPool.forEach { (id, session) ->
+            val tab = tabs.firstOrNull { it.id == id }
+            val active = (id == tabId && tab?.isFrozen != true)
+            runCatching { session.setActive(active) }
         }
     }
 
@@ -135,10 +162,10 @@ class BrowserStateHolder(private val context: Context) {
         val idx = tabs.indexOfFirst { it.id == tabId }
         if (idx < 0) return
 
-        val wv = webViewPool.remove(tabId)
-        if (wv != null) {
-            destroyWebViewSafely(wv)
-        }
+        val view = geckoViewPool.remove(tabId)
+        val session = sessionPool.remove(tabId)
+        destroyTabResourcesSafely(view, session)
+
         tabs.removeAt(idx)
         consoleLogs.removeAll { it.tabId == tabId }
         val parentTabId = openerTabMap.remove(tabId)
@@ -147,12 +174,13 @@ class BrowserStateHolder(private val context: Context) {
         if (tabs.isEmpty()) {
             createTab(initialUrl = HOME_URL, select = true)
         } else if (activeTabId == tabId) {
-            if (parentTabId != null && tabs.any { it.id == parentTabId }) {
-                activeTabId = parentTabId
+            val targetId = if (parentTabId != null && tabs.any { it.id == parentTabId }) {
+                parentTabId
             } else {
                 val nextIdx = (idx - 1).coerceAtLeast(0).coerceAtMost(tabs.lastIndex)
-                activeTabId = tabs[nextIdx].id
+                tabs[nextIdx].id
             }
+            selectTab(targetId)
         }
     }
 
@@ -160,33 +188,32 @@ class BrowserStateHolder(private val context: Context) {
         val idx = tabs.indexOfFirst { it.id == tabId }
         if (idx < 0) return
         val tab = tabs[idx]
-        val wv = webViewPool[tabId]
+        val view = geckoViewPool[tabId]
+        val session = sessionPool[tabId]
         val nextFrozen = !tab.isFrozen
 
-        if (wv != null) {
-            if (nextFrozen) {
-                wv.onPause()
-                wv.visibility = View.GONE
-                appendLog(
-                    tabId = tabId,
-                    level = ConsoleLogLevel.INFO,
-                    message = "Tab frozen to conserve RAM. Session and scroll position preserved.",
-                    source = "devdesk://browser",
-                    line = 0,
-                )
-            } else {
-                wv.onResume()
-                if (tabId == activeTabId) {
-                    wv.visibility = View.VISIBLE
-                }
-                appendLog(
-                    tabId = tabId,
-                    level = ConsoleLogLevel.INFO,
-                    message = "Tab unfrozen — resumed without reloading.",
-                    source = "devdesk://browser",
-                    line = 0,
-                )
+        if (nextFrozen) {
+            runCatching { session?.setActive(false) }
+            view?.visibility = View.GONE
+            appendLog(
+                tabId = tabId,
+                level = ConsoleLogLevel.INFO,
+                message = "Tab frozen to conserve RAM. GeckoSession state preserved.",
+                source = "devdesk://geckoview",
+                line = 0,
+            )
+        } else {
+            runCatching { session?.setActive(tabId == activeTabId) }
+            if (tabId == activeTabId) {
+                view?.visibility = View.VISIBLE
             }
+            appendLog(
+                tabId = tabId,
+                level = ConsoleLogLevel.INFO,
+                message = "Tab unfrozen — resumed without reloading.",
+                source = "devdesk://geckoview",
+                line = 0,
+            )
         }
         tabs[idx] = tab.copy(isFrozen = nextFrozen)
     }
@@ -196,40 +223,45 @@ class BrowserStateHolder(private val context: Context) {
         val idx = tabs.indexOfFirst { it.id == tabId }
         if (idx < 0) return
         val tab = tabs[idx]
-        val wv = webViewPool[tabId] ?: ensureWebView(tabId) ?: return
+        if (sessionPool[tabId] == null) {
+            ensureSession(tabId)
+        }
+        val session = sessionPool[tabId] ?: return
         if (tab.isFrozen) {
-            wv.onResume()
+            runCatching { session.setActive(true) }
         }
         tabs[idx] = tab.copy(url = resolved, isLoading = true, isFrozen = false)
-        wv.loadUrl(resolved)
+        session.loadUri(resolved)
     }
 
-    fun goBack() {
-        val wv = webViewPool[activeTabId] ?: return
-        if (wv.canGoBack()) {
-            wv.goBack()
-        }
+    fun goBack(tabId: String = activeTabId) {
+        sessionPool[tabId]?.goBack()
     }
 
-    fun goForward() {
-        val wv = webViewPool[activeTabId] ?: return
-        if (wv.canGoForward()) {
-            wv.goForward()
-        }
+    fun goForward(tabId: String = activeTabId) {
+        sessionPool[tabId]?.goForward()
+    }
+
+    fun reload(tabId: String = activeTabId) {
+        sessionPool[tabId]?.reload()
     }
 
     fun reloadOrStop() {
         val tab = activeTab ?: return
-        val wv = webViewPool[tab.id] ?: ensureWebView(tab.id) ?: return
+        if (sessionPool[tab.id] == null) {
+            ensureSession(tab.id)
+            return
+        }
+        val session = sessionPool[tab.id] ?: return
         if (tab.isFrozen) {
             toggleFreezeTab(tab.id)
             return
         }
         if (tab.isLoading) {
-            wv.stopLoading()
+            session.stop()
             updateTab(tab.id) { it.copy(isLoading = false) }
         } else {
-            wv.reload()
+            session.reload()
         }
     }
 
@@ -239,22 +271,36 @@ class BrowserStateHolder(private val context: Context) {
 
     fun toggleDesktopMode() {
         val tab = activeTab ?: return
-        val wv = webViewPool[tab.id] ?: return
+        val session = sessionPool[tab.id] ?: return
         val nextDesktop = !tab.isDesktopMode
-        applyViewportSettings(wv.settings, nextDesktop)
+        session.settings.apply {
+            userAgentMode = if (nextDesktop) {
+                GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+            } else {
+                GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+            }
+            viewportMode = if (nextDesktop) {
+                GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+            } else {
+                GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+            }
+        }
         updateTab(tab.id) { it.copy(isDesktopMode = nextDesktop, isLoading = true) }
-        wv.reload()
+        session.reload()
     }
 
     fun evaluateJavaScript(expression: String) {
         val expr = expression.trim()
         if (expr.isEmpty()) return
         val tab = activeTab ?: return
-        val wv = webViewPool[tab.id] ?: return
         appendLog(tab.id, ConsoleLogLevel.LOG, "> $expr", "console", 0)
-        wv.evaluateJavascript(expr) { result ->
-            appendLog(tab.id, ConsoleLogLevel.INFO, "< $result", "console", 0)
-        }
+        appendLog(
+            tabId = tab.id,
+            level = ConsoleLogLevel.INFO,
+            message = "Direct JS eval is not exposed on GeckoSession. Use the Linux Terminal 'node <file.js>' command to execute scripts.",
+            source = "devdesk://geckoview",
+            line = 0,
+        )
     }
 
     fun clearConsoleForActiveTab() {
@@ -262,7 +308,7 @@ class BrowserStateHolder(private val context: Context) {
         consoleLogs.removeAll { it.tabId == id }
     }
 
-    fun openInChromeCustomTab(url: String) {
+    fun openInExternalBrowser(url: String) {
         val targetUrl = resolveSmartUrl(url)
         val uri = runCatching { Uri.parse(targetUrl) }.getOrNull() ?: return
         val launched = runCatching {
@@ -292,12 +338,149 @@ class BrowserStateHolder(private val context: Context) {
     }
 
     fun releaseAll() {
-        runCatching { CookieManager.getInstance().flush() }
-        webViewPool.values.forEach { destroyWebViewSafely(it) }
-        webViewPool.clear()
+        val ids = (geckoViewPool.keys + sessionPool.keys).toSet()
+        ids.forEach { id ->
+            destroyTabResourcesSafely(geckoViewPool.remove(id), sessionPool.remove(id))
+        }
+        geckoViewPool.clear()
+        sessionPool.clear()
         openerTabMap.clear()
         tabs.clear()
         consoleLogs.clear()
+    }
+
+    private fun createGeckoView(tabId: String, session: GeckoSession): GeckoView {
+        return GeckoView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(0xFF0F172A.toInt())
+            visibility = if (tabId == activeTabId) View.VISIBLE else View.GONE
+            setSession(session)
+        }
+    }
+
+    private fun createConfiguredSession(tabId: String, desktopMode: Boolean): GeckoSession {
+        val settings = GeckoSessionSettings.Builder()
+            .userAgentMode(
+                if (desktopMode) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+                else GeckoSessionSettings.USER_AGENT_MODE_MOBILE,
+            )
+            .viewportMode(
+                if (desktopMode) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+                else GeckoSessionSettings.VIEWPORT_MODE_MOBILE,
+            )
+            .allowJavascript(true)
+            .usePrivateMode(false)
+            .build()
+
+        return GeckoSession(settings).apply {
+            contentDelegate = object : GeckoSession.ContentDelegate {
+                override fun onTitleChange(session: GeckoSession, title: String?) {
+                    if (!title.isNullOrBlank()) {
+                        updateTab(tabId) { it.copy(title = title) }
+                    }
+                }
+
+                override fun onCloseRequest(session: GeckoSession) {
+                    closeTab(tabId)
+                }
+            }
+
+            progressDelegate = object : GeckoSession.ProgressDelegate {
+                override fun onPageStart(session: GeckoSession, url: String) {
+                    updateTab(tabId) {
+                        it.copy(
+                            url = url.ifBlank { it.url },
+                            isLoading = true,
+                            progress = 10,
+                        )
+                    }
+                }
+
+                override fun onPageStop(session: GeckoSession, success: Boolean) {
+                    updateTab(tabId) {
+                        it.copy(
+                            isLoading = false,
+                            progress = if (success) 100 else it.progress,
+                        )
+                    }
+                }
+
+                override fun onProgressChange(session: GeckoSession, progress: Int) {
+                    updateTab(tabId) {
+                        it.copy(
+                            progress = progress.coerceIn(0, 100),
+                            isLoading = progress in 1..99,
+                        )
+                    }
+                }
+            }
+
+            navigationDelegate = object : GeckoSession.NavigationDelegate {
+                override fun onLoadRequest(
+                    session: GeckoSession,
+                    request: GeckoSession.NavigationDelegate.LoadRequest,
+                ): GeckoResult<AllowOrDeny> {
+                    val uri = runCatching { Uri.parse(request.uri) }.getOrNull()
+                    val scheme = uri?.scheme?.lowercase(Locale.ROOT)
+                    val allowed = scheme == null ||
+                        scheme == "http" ||
+                        scheme == "https" ||
+                        scheme == "about" ||
+                        scheme == "data" ||
+                        scheme == "blob"
+                    return GeckoResult.fromValue(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+                }
+
+                override fun onNewSession(
+                    session: GeckoSession,
+                    uri: String,
+                ): GeckoResult<GeckoSession> {
+                    val openerDesktop = tabs.firstOrNull { it.id == tabId }?.isDesktopMode ?: true
+                    val popupTabId = "tab_${UUID.randomUUID().toString().take(8)}"
+                    val resolvedUrl = uri.ifBlank { HOME_URL }
+                    val popupTab = BrowserTab(
+                        id = popupTabId,
+                        title = "Sign In…",
+                        url = resolvedUrl,
+                        isLoading = true,
+                        isDesktopMode = openerDesktop,
+                    )
+                    tabs.add(popupTab)
+                    openerTabMap[popupTabId] = tabId
+
+                    // IMPORTANT: Do NOT call open(runtime) on a session returned by onNewSession;
+                    // GeckoView opens it automatically for the popup/OAuth window.
+                    val popupSession = createConfiguredSession(popupTabId, desktopMode = openerDesktop)
+                    val popupView = createGeckoView(popupTabId, popupSession)
+                    sessionPool[popupTabId] = popupSession
+                    geckoViewPool[popupTabId] = popupView
+                    selectTab(popupTabId)
+                    return GeckoResult.fromValue(popupSession)
+                }
+
+                override fun onLocationChange(
+                    session: GeckoSession,
+                    url: String?,
+                    perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
+                    hasUserGesture: Boolean,
+                ) {
+                    if (!url.isNullOrBlank()) {
+                        updateTab(tabId) { it.copy(url = url) }
+                    }
+                }
+
+                override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                    updateTab(tabId) { it.copy(canGoBack = canGoBack) }
+                }
+
+                override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+                    updateTab(tabId) { it.copy(canGoForward = canGoForward) }
+                }
+            }
+        }
     }
 
     private fun updateTab(tabId: String, transform: (BrowserTab) -> BrowserTab) {
@@ -330,180 +513,14 @@ class BrowserStateHolder(private val context: Context) {
         )
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun createConfiguredWebView(tabId: String, desktopMode: Boolean): WebView {
-        return WebView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-            setBackgroundColor(0xFF0F172A.toInt())
-            visibility = if (tabId == activeTabId) View.VISIBLE else View.GONE
-
-            if (defaultMobileUserAgent == null) {
-                defaultMobileUserAgent = sanitizeWebViewUserAgent(settings.userAgentString)
-            }
-
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                @Suppress("DEPRECATION")
-                databaseEnabled = true
-                javaScriptCanOpenWindowsAutomatically = true
-                setSupportMultipleWindows(true)
-                setSupportZoom(true)
-                builtInZoomControls = true
-                displayZoomControls = false
-                cacheMode = WebSettings.LOAD_DEFAULT
-                mediaPlaybackRequiresUserGesture = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                allowFileAccess = false
-                allowContentAccess = true
-                @Suppress("DEPRECATION")
-                allowFileAccessFromFileURLs = false
-                @Suppress("DEPRECATION")
-                allowUniversalAccessFromFileURLs = false
-            }
-            applyViewportSettings(settings, desktopMode)
-
-            runCatching {
-                val cm = CookieManager.getInstance()
-                cm.setAcceptCookie(true)
-                cm.setAcceptThirdPartyCookies(this, true)
-                cm.flush()
-            }
-
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                ): Boolean {
-                    val uri = request?.url ?: return false
-                    val scheme = uri.scheme?.lowercase(Locale.ROOT)
-                    return scheme != "http" && scheme != "https"
-                }
-
-                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    updateTab(tabId) {
-                        it.copy(
-                            url = url ?: it.url,
-                            isLoading = true,
-                            progress = 10,
-                            canGoBack = view?.canGoBack() ?: false,
-                            canGoForward = view?.canGoForward() ?: false,
-                        )
-                    }
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    runCatching { CookieManager.getInstance().flush() }
-                    updateTab(tabId) {
-                        it.copy(
-                            url = url ?: it.url,
-                            title = view?.title?.takeIf { t -> t.isNotBlank() } ?: it.title,
-                            isLoading = false,
-                            progress = 100,
-                            canGoBack = view?.canGoBack() ?: false,
-                            canGoForward = view?.canGoForward() ?: false,
-                        )
-                    }
-                }
-            }
-
-            webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    updateTab(tabId) {
-                        it.copy(
-                            progress = newProgress,
-                            isLoading = newProgress in 1..99,
-                            canGoBack = view?.canGoBack() ?: it.canGoBack,
-                            canGoForward = view?.canGoForward() ?: it.canGoForward,
-                        )
-                    }
-                }
-
-                override fun onReceivedTitle(view: WebView?, title: String?) {
-                    if (!title.isNullOrBlank()) {
-                        updateTab(tabId) { it.copy(title = title) }
-                    }
-                }
-
-                override fun onCreateWindow(
-                    view: WebView?,
-                    isDialog: Boolean,
-                    isUserGesture: Boolean,
-                    resultMsg: Message?,
-                ): Boolean {
-                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                    val openerDesktop = tabs.firstOrNull { it.id == tabId }?.isDesktopMode ?: true
-                    val popupTabId = "tab_${UUID.randomUUID().toString().take(8)}"
-                    val popupTab = BrowserTab(
-                        id = popupTabId,
-                        title = "Sign In…",
-                        url = HOME_URL,
-                        isLoading = true,
-                        isDesktopMode = openerDesktop,
-                    )
-                    tabs.add(popupTab)
-                    openerTabMap[popupTabId] = tabId
-                    val popupWebView = createConfiguredWebView(popupTabId, desktopMode = openerDesktop)
-                    webViewPool[popupTabId] = popupWebView
-                    activeTabId = popupTabId
-                    transport.webView = popupWebView
-                    resultMsg.sendToTarget()
-                    return true
-                }
-
-                override fun onCloseWindow(window: WebView?) {
-                    val targetId = webViewPool.entries.firstOrNull { it.value === window }?.key ?: return
-                    runCatching { CookieManager.getInstance().flush() }
-                    closeTab(targetId)
-                }
-
-                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                    if (consoleMessage != null) {
-                        val level = when (consoleMessage.messageLevel()) {
-                            ConsoleMessage.MessageLevel.ERROR -> ConsoleLogLevel.ERROR
-                            ConsoleMessage.MessageLevel.WARNING -> ConsoleLogLevel.WARNING
-                            ConsoleMessage.MessageLevel.TIP -> ConsoleLogLevel.INFO
-                            ConsoleMessage.MessageLevel.DEBUG -> ConsoleLogLevel.DEBUG
-                            else -> ConsoleLogLevel.LOG
-                        }
-                        appendLog(
-                            tabId = tabId,
-                            level = level,
-                            message = consoleMessage.message().orEmpty(),
-                            source = consoleMessage.sourceId().orEmpty(),
-                            line = consoleMessage.lineNumber(),
-                        )
-                    }
-                    return true
-                }
-            }
-        }
-    }
-
-    private fun applyViewportSettings(settings: WebSettings, desktopMode: Boolean) {
-        if (desktopMode) {
-            settings.userAgentString = DESKTOP_CHROME_USER_AGENT
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-        } else {
-            val cleaned = defaultMobileUserAgent ?: sanitizeWebViewUserAgent(settings.userAgentString)
-            settings.userAgentString = cleaned
-            settings.useWideViewPort = false
-            settings.loadWithOverviewMode = false
-        }
-    }
-
-    private fun destroyWebViewSafely(webView: WebView) {
+    private fun destroyTabResourcesSafely(view: GeckoView?, session: GeckoSession?) {
         runCatching {
-            (webView.parent as? ViewGroup)?.removeView(webView)
-            webView.stopLoading()
-            webView.onPause()
-            webView.clearHistory()
-            webView.removeAllViews()
-            webView.destroy()
+            (view?.parent as? ViewGroup)?.removeView(view)
+            view?.releaseSession()
+        }
+        runCatching {
+            session?.stop()
+            session?.close()
         }
     }
 }

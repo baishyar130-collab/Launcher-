@@ -124,6 +124,8 @@ class SystemMonitorRepository(private val context: Context) {
             isFreeformEnabled = isFreeformSupportEnabled(),
             hasOverlayPermission = LandscapeLockOverlayService.canDrawOverlays(context),
             isLandscapeLockActive = LandscapeLockOverlayService.isRunning.value,
+            hasAccessibilityRotationService = DesktopAccessibilityService.isServiceEnabled(context),
+            isAccessibilityLockActive = DesktopAccessibilityService.isLockOverlayActive.value,
         )
     }
 
@@ -172,8 +174,8 @@ class SystemMonitorRepository(private val context: Context) {
     }
 
     enum class ExternalLaunchOutcome {
-        FREEFORM_AND_LOCK,
-        FREEFORM_ONLY,
+        SPLIT_SCREEN_AND_LOCK,
+        SPLIT_SCREEN_ONLY,
         LANDSCAPE_LOCK_ONLY,
         STANDARD,
         FAILED,
@@ -190,7 +192,17 @@ class SystemMonitorRepository(private val context: Context) {
             context.packageManager.getLaunchIntentForPackage(packageName)
         }.getOrNull() ?: return ExternalLaunchOutcome.FAILED
 
-        val lockStarted = if (useLandscapeLock && LandscapeLockOverlayService.canDrawOverlays(context)) {
+        // Method A: System-level AccessibilityService orientation lock (bypasses Vivo overlay restrictions)
+        val accessibilityEnabled = DesktopAccessibilityService.isServiceEnabled(context)
+        val accessibilityLockActive = if (useLandscapeLock && accessibilityEnabled) {
+            DesktopAccessibilityService.setForcedLockActive(true, targetPackage = packageName)
+            true
+        } else {
+            false
+        }
+
+        // Companion/fallback: SYSTEM_ALERT_WINDOW floating "Return to Linux Desktop" pill
+        val overlayPillStarted = if (useLandscapeLock && LandscapeLockOverlayService.canDrawOverlays(context)) {
             LandscapeLockOverlayService.start(
                 context = context,
                 showReturnPill = true,
@@ -199,6 +211,7 @@ class SystemMonitorRepository(private val context: Context) {
         } else {
             false
         }
+        val anyLockActive = accessibilityLockActive || overlayPillStarted
 
         val baseTaskFlags = if (reorderToFront) {
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
@@ -206,30 +219,22 @@ class SystemMonitorRepository(private val context: Context) {
             Intent.FLAG_ACTIVITY_NEW_TASK
         }
 
+        // Method B: Native Android Split-Screen launch (FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        // Avoids ActivityOptions.setLaunchBounds which Vivo Funtouch OS blocks.
         if (useFreeform) {
-            val (screenWidth, screenHeight) = getLandscapeScreenPixelSize()
-            val left = 100.coerceAtMost((screenWidth / 6).coerceAtLeast(0))
-            val top = 60.coerceAtMost((screenHeight / 6).coerceAtLeast(0))
-            val right = (screenWidth - 100).coerceAtLeast(left + 320)
-            val bottom = (screenHeight - 80).coerceAtLeast(top + 240)
-            val bounds = Rect(left, top, right, bottom)
-
-            val freeformIntent = Intent(launchIntent).apply {
+            val splitIntent = Intent(launchIntent).apply {
                 addFlags(baseTaskFlags or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
             }
-            val options = ActivityOptions.makeBasic().apply {
-                setLaunchBounds(bounds)
-            }
-            val launchedFreeform = runCatching {
-                context.startActivity(freeformIntent, options.toBundle())
+            val launchedSplit = runCatching {
+                context.startActivity(splitIntent)
                 true
             }.getOrDefault(false)
 
-            if (launchedFreeform) {
-                return if (lockStarted) {
-                    ExternalLaunchOutcome.FREEFORM_AND_LOCK
+            if (launchedSplit) {
+                return if (anyLockActive) {
+                    ExternalLaunchOutcome.SPLIT_SCREEN_AND_LOCK
                 } else {
-                    ExternalLaunchOutcome.FREEFORM_ONLY
+                    ExternalLaunchOutcome.SPLIT_SCREEN_ONLY
                 }
             }
         }
@@ -242,10 +247,11 @@ class SystemMonitorRepository(private val context: Context) {
 
         return when {
             !fallbackLaunched -> {
-                if (lockStarted) LandscapeLockOverlayService.stop(context)
+                if (accessibilityLockActive) DesktopAccessibilityService.setForcedLockActive(false)
+                if (overlayPillStarted) LandscapeLockOverlayService.stop(context)
                 ExternalLaunchOutcome.FAILED
             }
-            lockStarted -> ExternalLaunchOutcome.LANDSCAPE_LOCK_ONLY
+            anyLockActive -> ExternalLaunchOutcome.LANDSCAPE_LOCK_ONLY
             else -> ExternalLaunchOutcome.STANDARD
         }
     }
@@ -257,6 +263,12 @@ class SystemMonitorRepository(private val context: Context) {
     }
 
     fun isOverlayPermissionGranted(): Boolean = LandscapeLockOverlayService.canDrawOverlays(context)
+
+    fun isAccessibilityRotationEnabled(): Boolean = DesktopAccessibilityService.isServiceEnabled(context)
+
+    fun openAccessibilitySettings() {
+        DesktopAccessibilityService.openAccessibilitySettings(context)
+    }
 
     fun toggleLandscapeLockOverlay(enable: Boolean): Boolean {
         return if (enable) {

@@ -42,4 +42,5 @@
     <string name="cd_wallpaper">Desktop wallpaper</string>
     <string name="cd_toggle_orientation_portrait">Switch to Portrait Mode</string>
     <string name="cd_toggle_orientation_landscape">Switch to Desktop Landscape Mode</string>
+    <string name="accessibility_service_description">Keeps external Android apps with Desktop Mode enabled locked in landscape orientation on OEM devices such as Vivo Funtouch OS. Does not read screen content.</string>
 </resources>

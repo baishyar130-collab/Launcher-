@@ -179,6 +179,8 @@ data class SystemStatus(
     val isFreeformEnabled: Boolean = false,
     val hasOverlayPermission: Boolean = false,
     val isLandscapeLockActive: Boolean = false,
+    val hasAccessibilityRotationService: Boolean = false,
+    val isAccessibilityLockActive: Boolean = false,
 )
 
 @Immutable

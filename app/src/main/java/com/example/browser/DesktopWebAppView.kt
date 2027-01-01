@@ -48,7 +48,7 @@ import com.example.ui.theme.TextSecondary
 
 /**
  * Borderless Desktop Web-App window backed directly by the persistent Zero-Reload
- * [BrowserStateHolder.webViewPool] configured with a Desktop Chrome User-Agent.
+ * [BrowserStateHolder.geckoViewPool] configured with Firefox GeckoView Desktop Mode.
  */
 @Composable
 fun DesktopWebAppView(
@@ -62,7 +62,7 @@ fun DesktopWebAppView(
 ) {
     val tab = browserState.tabs.firstOrNull { it.id == tabId }
     LaunchedEffect(tabId) {
-        browserState.ensureWebView(tabId)
+        browserState.ensureSession(tabId)
     }
 
     Box(
@@ -81,22 +81,22 @@ fun DesktopWebAppView(
                 }
             },
             update = { container ->
-                val webView = browserState.webViewPool[tabId] ?: return@AndroidView
-                if (webView.parent !== container) {
-                    (webView.parent as? ViewGroup)?.removeView(webView)
+                val geckoView = browserState.geckoViewPool[tabId] ?: return@AndroidView
+                if (geckoView.parent !== container) {
+                    (geckoView.parent as? ViewGroup)?.removeView(geckoView)
                     container.removeAllViews()
                     container.addView(
-                        webView,
+                        geckoView,
                         FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         ),
                     )
                 }
-                webView.visibility = View.VISIBLE
+                geckoView.visibility = View.VISIBLE
             },
             onRelease = { container ->
-                // Detach cleanly without destroying so pop-out/re-attach keeps page state intact
+                // Detach cleanly without closing GeckoSession so pop-out/re-attach keeps page state intact
                 container.removeAllViews()
             },
         )
@@ -111,40 +111,6 @@ fun DesktopWebAppView(
                     .height(2.dp)
                     .align(Alignment.TopCenter),
             )
-        }
-
-        val webAppUrl = tab?.url
-        if (webAppUrl != null && isGoogleAuthUrl(webAppUrl)) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = com.example.ui.theme.UbuntuAmber,
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clickable { browserState.openInChromeCustomTab(webAppUrl) }
-                    .testTag("webapp_google_custom_tab_button"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInBrowser,
-                        contentDescription = null,
-                        tint = SlateCanvas,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = "Sign in via Chrome Tab",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SlateCanvas,
-                        maxLines = 1,
-                    )
-                }
-            }
         }
 
         // Ultra-compact floating pill controls (top-right corner) so ~98% of the window is desktop web UI
@@ -169,7 +135,7 @@ fun DesktopWebAppView(
                         .size(22.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .clickable(enabled = tab?.canGoBack == true) {
-                            browserState.webViewPool[tabId]?.goBack()
+                            browserState.goBack(tabId)
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -184,7 +150,7 @@ fun DesktopWebAppView(
                     modifier = Modifier
                         .size(22.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .clickable { browserState.webViewPool[tabId]?.reload() },
+                        .clickable { browserState.reload(tabId) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
