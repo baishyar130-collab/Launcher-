@@ -21,6 +21,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: false
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -46,7 +52,19 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --stacktrace; then
+              exit 0
+            fi
+
+            status=$?
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle build failed on attempt $attempt (exit $status); retrying in 15 seconds..."
+              sleep 15
+            fi
+          done
+          exit "$status"
 
       - name: Upload app-debug.apk
         uses: actions/upload-artifact@v4
